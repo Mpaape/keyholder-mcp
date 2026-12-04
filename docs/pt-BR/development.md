@@ -72,7 +72,7 @@ O site é gerado pelo `kh-site` (`tools/site/`), um gerador pequeno do próprio 
 cargo run -p kh-site -- build     # grava ./site
 ```
 
-Abra `site/index.html` num navegador. A geração falha quando uma página da navegação falta em um dos idiomas, quando um link entre páginas aponta para uma página ou um título que não existe, ou quando falta uma transcrição incluída. As páginas de tutorial incluem os arquivos de `demo/tutorials/*/expected/` na geração, então as saídas no site são sempre as conferidas. Cada página em inglês tem uma equivalente em `docs/pt-BR/`; altere as duas no mesmo pull request.
+Abra `site/index.html` num navegador. A mesma geração desenha o material com que o projeto é mostrado em outros lugares, a partir da execução gravada do início rápido: um terminal animado (`assets/demo.svg`, usado no README), o cartão para prévias de link (`assets/card.svg` e `card.png`) e uma apresentação de oito slides em cada idioma (`deck/`), que imprime um slide por folha. A geração falha quando uma página da navegação falta em um dos idiomas, quando um link entre páginas aponta para uma página ou um título que não existe, ou quando falta uma transcrição incluída. As páginas de tutorial incluem os arquivos de `demo/tutorials/*/expected/` na geração, então as saídas no site são sempre as conferidas. Cada página em inglês tem uma equivalente em `docs/pt-BR/`; altere as duas no mesmo pull request.
 
 ## CI
 

@@ -6,9 +6,11 @@
 
 **Let AI agents use your credentials without ever seeing them.**
 
-[Português](README.pt-BR.md) · [Documentation](https://mpaape.github.io/keyholder-mcp/) · [Tutorials](https://mpaape.github.io/keyholder-mcp/tutorials/)
+[Português](README.pt-BR.md) · [Documentation](https://mpaape.github.io/keyholder-mcp/) · [Tutorials](https://mpaape.github.io/keyholder-mcp/tutorials/) · [Slides](https://mpaape.github.io/keyholder-mcp/deck/)
 
 Keyholder MCP is an [MCP](https://modelcontextprotocol.io) server over [OpenBao](https://openbao.org). The agent sees credential **names** and asks to run commands with them; the value is filled in only when the command runs (late binding), and the output comes back with the value masked. Access is temporary: a wrapped, single-use token with a TTL.
+
+![One request: the API receives the token, the agent reads a label in its place](https://mpaape.github.io/keyholder-mcp/assets/demo.svg)
 
 ```text
 agent asks:   curl -H "Authorization: Bearer {{vault://my-project/dev/API_TOKEN}}" https://api.example.com/health

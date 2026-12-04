@@ -12,6 +12,7 @@
 //! what is published cannot refer to something that does not exist.
 
 mod nav;
+mod promo;
 mod style;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,7 +28,9 @@ use nav::{Lang, Page, SECTIONS, pages};
 
 type Result<T> = std::result::Result<T, String>;
 
-const REPOSITORY: &str = "https://github.com/Mpaape/keyholder-mcp";
+pub const REPOSITORY: &str = "https://github.com/Mpaape/keyholder-mcp";
+/// Where the site is published: for addresses that must be complete.
+pub const SITE: &str = "https://mpaape.github.io/keyholder-mcp/";
 const QUICKSTART: &str = "demo/tutorials/quickstart/expected";
 
 /// Compiles a pattern written in this tool. Each one is a constant that the
@@ -157,6 +160,20 @@ fn build(root: &Path, out: &Path) -> Result<usize> {
     }
     write(out.join("assets/site.css"), style::CSS)?;
     write(out.join("assets/favicon.svg"), style::FAVICON)?;
+    // What the project is shown with elsewhere, drawn from the same record.
+    let recorded = Recorded::read(root)?;
+    write(out.join("assets/demo.svg"), &promo::terminal(&recorded))?;
+    let card = promo::card(&recorded);
+    write(out.join("assets/card.svg"), &card)?;
+    let png = promo::png(&card)?;
+    std::fs::write(out.join("assets/card.png"), png)
+        .map_err(|e| format!("assets/card.png: {e}"))?;
+    for lang in Lang::ALL {
+        write(
+            out.join(lang.prefix()).join("deck/index.html"),
+            &promo::deck(&recorded, lang, &version),
+        )?;
+    }
     // Tells GitHub Pages to publish the files as they are.
     write(out.join(".nojekyll"), "")?;
     Ok(rendered.len())
@@ -413,80 +430,120 @@ fn relative(from: &str, to: &str) -> String {
 const DEMO_MARK: &str = "<!-- kh:demo -->";
 const VERSION_MARK: &str = "<!-- kh:version -->";
 
-/// The demonstration on the home page: one request, seen by the API and by
-/// the agent. Every line comes from the recorded quickstart run.
-fn demo(root: &Path, lang: Lang) -> Result<String> {
-    let read = |name: &str| {
-        std::fs::read_to_string(root.join(QUICKSTART).join(name))
-            .map_err(|e| format!("{QUICKSTART}/{name}: {e}"))
-    };
-    let (stored, run) = (read("01-store.txt")?, read("03-run.txt")?);
-    let after = |text: &str, mark: &str| text.split_once(mark).map(|(_, rest)| rest.to_owned());
-    let token = after(&stored, "API_TOKEN=")
-        .and_then(|rest| rest.split_whitespace().next().map(str::to_owned))
-        .ok_or("the quickstart record does not show the stored token")?;
-    let header = after(&run, "\"-H\",\"")
-        .and_then(|rest| rest.split_once('"').map(|(header, _)| header.to_owned()))
-        .ok_or("the quickstart record does not show the request header")?;
-    let read_back = after(&run, "\"stdout\": \"")
-        .and_then(|rest| rest.split_once("\\n\"").map(|(line, _)| line.to_owned()))
-        .ok_or("the quickstart record does not show what the agent read")?;
-    if !run.contains("Did the API receive the stored token? yes") {
-        return Err("the quickstart record does not confirm what the API received".into());
-    }
-    let escape = |text: &str| {
-        text.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-    };
-    let hidden = |text: &str| -> String {
-        // The label the agent reads in place of the value.
-        match (text.find("[hidden:"), text.find(']')) {
-            (Some(start), Some(end)) if end > start => format!(
-                "{}<span class=\"hidden\">{}</span>{}",
-                escape(&text[..start]),
-                escape(&text[start..=end]),
-                escape(&text[end + 1..])
-            ),
-            _ => escape(text),
+/// What the recorded quickstart run shows: the header the agent wrote, the
+/// token the vault held, and what the agent read back.
+pub struct Recorded {
+    pub header: String,
+    pub token: String,
+    pub read_back: String,
+}
+
+impl Recorded {
+    /// Reads the three lines from the quickstart's recorded transcripts, and
+    /// fails when the record does not confirm that the API got the token.
+    pub fn read(root: &Path) -> Result<Self> {
+        let read = |name: &str| {
+            std::fs::read_to_string(root.join(QUICKSTART).join(name))
+                .map_err(|e| format!("{QUICKSTART}/{name}: {e}"))
+        };
+        let (stored, run) = (read("01-store.txt")?, read("03-run.txt")?);
+        let after = |text: &str, mark: &str| text.split_once(mark).map(|(_, rest)| rest.to_owned());
+        let token = after(&stored, "API_TOKEN=")
+            .and_then(|rest| rest.split_whitespace().next().map(str::to_owned))
+            .ok_or("the quickstart record does not show the stored token")?;
+        let header = after(&run, "\"-H\",\"")
+            .and_then(|rest| rest.split_once('"').map(|(header, _)| header.to_owned()))
+            .ok_or("the quickstart record does not show the request header")?;
+        let read_back = after(&run, "\"stdout\": \"")
+            .and_then(|rest| rest.split_once("\\n\"").map(|(line, _)| line.to_owned()))
+            .ok_or("the quickstart record does not show what the agent read")?;
+        if !run.contains("Did the API receive the stored token? yes") {
+            return Err("the quickstart record does not confirm what the API received".into());
         }
-    };
-    let (asks, receives, reads, caption) = match lang {
-        Lang::En => (
+        Ok(Self {
+            header,
+            token,
+            read_back,
+        })
+    }
+
+    /// The header as the API received it: the reference replaced by the
+    /// value. Returns the part before the value and the value.
+    pub fn received(&self) -> (&str, &str) {
+        let before = self
+            .header
+            .split_once("{{")
+            .map_or(self.header.as_str(), |(b, _)| b);
+        (before, &self.token)
+    }
+
+    /// What the agent read, split around the label that stands for the
+    /// value: before, label, after.
+    pub fn masked(&self) -> (&str, &str, &str) {
+        match (self.read_back.find("[hidden:"), self.read_back.find(']')) {
+            (Some(start), Some(end)) if end > start => (
+                &self.read_back[..start],
+                &self.read_back[start..=end],
+                &self.read_back[end + 1..],
+            ),
+            _ => (self.read_back.as_str(), "", ""),
+        }
+    }
+}
+
+pub fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// The words of the demonstration, in each language.
+pub fn demo_words(lang: Lang) -> [&'static str; 4] {
+    match lang {
+        Lang::En => [
             "The agent asks keyholder_run",
             "The API receives",
             "The agent reads back",
             "A recorded run with a fake token, checked on every build:",
-        ),
-        Lang::Pt => (
+        ],
+        Lang::Pt => [
             "O agente pede ao keyholder_run",
             "A API recebe",
             "O agente lê de volta",
             "Uma execução gravada, com token falso, conferida a cada build:",
-        ),
-    };
-    let received = header.split_once("{{").map_or_else(
-        || escape(&header),
-        |(before, _)| {
-            format!(
-                "{}<span class=\"value\">{}</span>",
-                escape(before),
-                escape(&token)
-            )
-        },
-    );
-    let mut html = String::new();
-    let _ = write!(
-        html,
+        ],
+    }
+}
+
+/// The three panes of the demonstration: one request, seen by the API and
+/// by the agent. Every line comes from the recorded quickstart run.
+pub fn demo_panes(recorded: &Recorded, lang: Lang) -> String {
+    let [asks, receives, reads, _] = demo_words(lang);
+    let (before, value) = recorded.received();
+    let (start, label, end) = recorded.masked();
+    format!(
         "<div class=\"demo\">\
          <div class=\"pane\"><p class=\"who\">{asks}</p><pre>curl -H \"{}\" …</pre></div>\
-         <div class=\"pane\"><p class=\"who\">{receives}</p><pre>{received}</pre></div>\
-         <div class=\"pane\"><p class=\"who\">{reads}</p><pre>{}</pre></div>\
-         </div>\n<p class=\"caption\">{caption} <a href=\"tutorials/quickstart.md\">quickstart</a>.</p>\n",
-        escape(&header),
-        hidden(&read_back),
-    );
-    Ok(html)
+         <div class=\"pane\"><p class=\"who\">{receives}</p><pre>{}<span class=\"value\">{}</span></pre></div>\
+         <div class=\"pane\"><p class=\"who\">{reads}</p><pre>{}<span class=\"hidden\">{}</span>{}</pre></div>\
+         </div>",
+        escape(&recorded.header),
+        escape(before),
+        escape(value),
+        escape(start),
+        escape(label),
+        escape(end),
+    )
+}
+
+/// The demonstration on the home page, with its caption.
+fn demo(root: &Path, lang: Lang) -> Result<String> {
+    let recorded = Recorded::read(root)?;
+    let caption = demo_words(lang)[3];
+    Ok(format!(
+        "{}\n<p class=\"caption\">{caption} <a href=\"tutorials/quickstart.md\">quickstart</a>.</p>\n",
+        demo_panes(&recorded, lang)
+    ))
 }
 
 /// The whole HTML document of a page.
@@ -573,14 +630,21 @@ fn document(r: &Rendered, version: &str) -> String {
          <title>{title}</title>\n<meta name=\"description\" content=\"{description}\">\n\
          <link rel=\"icon\" href=\"{assets}favicon.svg\" type=\"image/svg+xml\">\n\
          <link rel=\"stylesheet\" href=\"{assets}site.css\">\n\
-         <link rel=\"alternate\" hreflang=\"{other_code}\" href=\"{other_url}\">\n</head>\n<body>\n\
+         <link rel=\"alternate\" hreflang=\"{other_code}\" href=\"{other_url}\">\n\
+         <meta property=\"og:title\" content=\"{title}\">\n<meta property=\"og:description\" content=\"{description}\">\n\
+         <meta property=\"og:image\" content=\"{SITE}assets/card.png\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n</head>\n<body>\n\
          <header class=\"top\"><a class=\"brand\" href=\"{home}\">{mark}keyholder</a><span class=\"spacer\"></span>\
          <a class=\"plain\" href=\"{other_url}\" lang=\"{other_code}\">{other_name}</a>\
          <a class=\"plain\" href=\"{REPOSITORY}\">GitHub</a></header>\n\
          <div class=\"frame\">\n<nav class=\"side\"><details open><summary>{menu}</summary>{nav}</details></nav>\n\
          <main{main_class}>\n{body}{pager}\n</main>\n</div>\n\
-         <footer>Keyholder MCP {version} · MIT · <a href=\"{REPOSITORY}\">{REPOSITORY}</a></footer>\n{diagrams}\n</body>\n</html>\n",
+         <footer>Keyholder MCP {version} · MIT · <a href=\"{REPOSITORY}\">{REPOSITORY}</a> · <a href=\"{slides_url}\">{slides}</a></footer>\n{diagrams}\n</body>\n</html>\n",
         code = r.lang.code(),
+        slides = match r.lang {
+            Lang::En => "slides",
+            Lang::Pt => "apresentação",
+        },
+        slides_url = to(&format!("{}deck/", r.lang.prefix())),
         other_code = other.code(),
         other_name = other.name(),
         mark = style::MARK,
