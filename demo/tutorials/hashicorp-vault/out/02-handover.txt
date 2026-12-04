@@ -1,0 +1,43 @@
+# A value typed as /kh is kept in the session's cubbyhole in Vault
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall '+typed=/kh pw-fake-typed-in-the-chat' keyholder_list keyholder_run '{"command":"curl","args":["-sS","-H","Authorization: Bearer {{kh://LAST}}","http://127.0.0.1:18080/"]}'
+### typed in the chat
+Keyholder kept the value in the vault as {{kh://<id>}} (expires in 1h). It was not sent to the model. Now tell the agent what to do with it, by that reference.
+### keyholder_list
+{
+  "dynamic": [
+    {
+      "path": "pki/issue/agent",
+      "use": "{{bao://pki/issue/agent?common_name=<name>#certificate}} and #private_key, from the same answer"
+    }
+  ],
+  "entries": [
+    {
+      "ref": "vault://my-project/dev/API_TOKEN",
+      "version": 1
+    }
+  ],
+  "note": "Use {{vault://path/KEY}} in the args, env or files of keyholder_run. Dynamic paths are read when the command runs and revoked after it; use them through credentials or {{bao://path#field}}. Temporary values were handed over by the user in the chat; use them as {{kh://id}} before they expire.",
+  "scope": "my-project",
+  "temporary": [
+    {
+      "expires_in_seconds": <seconds>,
+      "ref": "kh://<id>"
+    }
+  ]
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "kh://<id>"
+  ],
+  "stderr": "",
+  "stdout": "api says: hello, caller with header Authorization: Bearer [hidden:kh://<id>]\n"
+}
+--- stderr
+<timestamp> audit stash ref=kh://<id> ttl=1h
+<timestamp> audit cmd="curl" refs=[kh://<id>] exit=0 dur=<duration> status=ok
+exit_code=0
+
+Did the API receive the value the user typed? yes

@@ -1,6 +1,6 @@
 # Seu agente de IA usa a credencial. E nunca a vê.
 
-<p class="lede">O Keyholder MCP é um servidor <a href="https://modelcontextprotocol.io">MCP</a> sobre o <a href="https://openbao.org">OpenBao</a>, ou sobre o gerenciador de senhas que você já usa. O agente escreve uma referência; o Keyholder coloca o valor real no comando só na hora de executar e devolve a saída com o valor mascarado. O acesso acaba sozinho.</p>
+<p class="lede">O Keyholder MCP é um servidor <a href="https://modelcontextprotocol.io">MCP</a> sobre o <a href="https://openbao.org">OpenBao</a> ou o HashiCorp Vault, ou sobre o gerenciador de senhas que você já usa. O agente escreve uma referência; o Keyholder coloca o valor real no comando só na hora de executar e devolve a saída com o valor mascarado. O acesso acaba sozinho.</p>
 
 <p class="actions"><a href="getting-started.md">Começar</a><a href="tutorials/index.md">Tutoriais</a><a href="https://github.com/Mpaape/keyholder-mcp/releases">Baixar</a></p>
 

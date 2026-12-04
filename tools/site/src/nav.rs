@@ -139,6 +139,11 @@ pub const SECTIONS: &[Section] = &[
                 "Segredos criados na hora do uso",
             ),
             page(
+                "tutorials/hashicorp-vault.md",
+                "HashiCorp Vault as the vault",
+                "O HashiCorp Vault como cofre",
+            ),
+            page(
                 "tutorials/cloud.md",
                 "Cloud credentials",
                 "Credenciais de nuvem",
