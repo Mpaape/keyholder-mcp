@@ -124,6 +124,11 @@ pub const SECTIONS: &[Section] = &[
             ),
             page("tutorials/logins.md", "Logins", "Logins"),
             page(
+                "tutorials/providers.md",
+                "A password manager as the store",
+                "Um gerenciador de senhas como cofre",
+            ),
+            page(
                 "tutorials/cloud.md",
                 "Cloud credentials",
                 "Credenciais de nuvem",

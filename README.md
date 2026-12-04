@@ -70,6 +70,17 @@ Not every program takes a password as an argument. `keyholder_run` gives each on
 
 With `ssh_keys` the key lives in an ssh-agent started for that run and stopped after it; it is never a file. The [logins tutorial](https://mpaape.github.io/keyholder-mcp/tutorials/logins/) runs all of it against a real SSH server, sudo, su and git.
 
+## Your password manager as the store
+
+No vault? One variable names the command that prints an entry of the store you already use, and the agent uses the entries by reference:
+
+```bash
+KEYHOLDER_PROVIDER_PASS='["pass","show","{key}"]'        # then: {{ext://pass/work/github#1}}
+KEYHOLDER_PROVIDER_OP='["op","read","op://{key}"]'       # then: {{ext://op/Private/github/password}}
+```
+
+The same works for Bitwarden, the macOS Keychain, GNOME Keyring and the cloud secret managers: see [Providers](https://mpaape.github.io/keyholder-mcp/configuration/#providers). The [tutorial](https://mpaape.github.io/keyholder-mcp/tutorials/providers/) runs it against the real `pass`.
+
 ## Cloud credentials
 
 With OpenBao's AWS or GCP secrets plugin, `credentials: ["aws:aws/creds/deploy"]` gives the AWS CLI a key created for that run and revoked when it ends; `gcp:` gives gcloud an access token file. See [Cloud credentials](https://mpaape.github.io/keyholder-mcp/tutorials/cloud/).

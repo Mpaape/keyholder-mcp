@@ -1,6 +1,6 @@
 # Seu agente de IA usa a credencial. E nunca a vê.
 
-<p class="lede">O Keyholder MCP é um servidor <a href="https://modelcontextprotocol.io">MCP</a> sobre o <a href="https://openbao.org">OpenBao</a>. O agente escreve uma referência; o Keyholder coloca o valor real no comando só na hora de executar e devolve a saída com o valor mascarado. O acesso acaba sozinho.</p>
+<p class="lede">O Keyholder MCP é um servidor <a href="https://modelcontextprotocol.io">MCP</a> sobre o <a href="https://openbao.org">OpenBao</a>, ou sobre o gerenciador de senhas que você já usa. O agente escreve uma referência; o Keyholder coloca o valor real no comando só na hora de executar e devolve a saída com o valor mascarado. O acesso acaba sozinho.</p>
 
 <p class="actions"><a href="getting-started.md">Começar</a><a href="tutorials/index.md">Tutoriais</a><a href="https://github.com/Mpaape/keyholder-mcp/releases">Baixar</a></p>
 
@@ -28,6 +28,7 @@ Agentes precisam de chaves de API, senhas, credenciais de nuvem e tokens para fa
 | perguntando a um auxiliar: ssh com senha, `sudo -A`, git | `askpass` | [Logins](tutorials/logins.md) |
 | como chave privada: ssh, scp, git por SSH | `ssh_keys`, um agente só para aquela execução | [Logins](tutorials/logins.md) |
 | como credencial de nuvem criada para uma execução: aws, gcloud | `credentials` | [Credenciais de nuvem](tutorials/cloud.md) |
+| do seu gerenciador de senhas: pass, 1Password, Bitwarden, as chaves do sistema | `{{ext://provedor/entrada}}`, sem precisar de cofre | [Um gerenciador de senhas como cofre](tutorials/providers.md) |
 | de você, digitada no chat sem o modelo ver | `/kh`, depois `{{kh://id}}` | [Entregar um segredo no chat](tutorials/handover.md) |
 
 ## O que protege, e o que não

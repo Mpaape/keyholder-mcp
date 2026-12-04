@@ -13,6 +13,7 @@
 - `deploy/policy-project-read.hcl`: the cubbyhole paths, needed only by a token created with `-no-default-policy`.
 - Handing over a secret tutorial (EN and pt-BR), run in CI: the value given and used by reference, its expiry, another session refused, other lines untouched. `khcall` gains `+typed=<line>`, which runs the prompt hook with that line as the chat client does.
 
+- Providers: a password manager or another store with a command-line tool as the source of a secret, with or without a vault. `KEYHOLDER_PROVIDER_<NAME>` holds the command that prints one entry, as a JSON list with `{key}`, and the agent writes `{{ext://<name>/<entry>}}`; `#<number>` takes a line of the output and `#<name>` a field of a JSON entry. `keyholder_list` names the providers; `keyholder-mcp exec` accepts `ext://` too. With no vault session, `ext://` references still work. The providers tutorial (EN and pt-BR) runs it in CI against the real `pass`; the configuration page gives the lines for 1Password, Bitwarden, the macOS Keychain, GNOME Keyring and the cloud secret managers.
 - `keyholder_run` hands a password to programs that ask for it instead of taking it as an argument:
     - `stdin`: text for the command's standard input (`docker login --password-stdin`, `sudo -S`, `su`);
     - `askpass`: the answer for a program that asks through a helper (ssh with a password or a key's passphrase, `sudo -A`, git). Keyholder is the helper for the length of the run. A list answers by a word of the question, for git over HTTPS (user, then password);

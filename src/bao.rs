@@ -717,6 +717,12 @@ impl Run {
         match r.kind {
             RefKind::Stored => return self.s.resolve(r).await,
             RefKind::Temporary => return self.s.temp_value(&r.path).await,
+            RefKind::External => {
+                return Err(Error::new(
+                    Kind::Invalid,
+                    "an ext:// reference is resolved by its provider, not by the vault",
+                ));
+            }
             RefKind::Dynamic => {}
         }
         if !self.dynamic.contains_key(&r.path) {

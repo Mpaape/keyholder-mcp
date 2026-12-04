@@ -15,6 +15,7 @@
 | `KEYHOLDER_DYNAMIC` | empty (none) | OpenBao paths of [dynamic secrets](#dynamic-credentials) the agent may use, comma separated, by exact path: `aws/creds/deploy,gcp/roleset/viewer/token` |
 | `KEYHOLDER_TIMEOUT` | `5m` | Maximum time per run, a duration |
 | `KEYHOLDER_TEMP_TTL` | `1h` | How long a value handed over with [`/kh`](#kh-a-secret-handed-over-in-the-chat) is kept, a duration |
+| `KEYHOLDER_PROVIDER_<NAME>` | — | A [provider](#providers): the command that prints one entry of a store outside the vault, as a JSON list with `{key}` |
 
 A duration is a number with a unit. The units are `ms`, `s`, `m` and `h`, and they may be combined: `30s`, `2m`, `1h30m`.
 
@@ -62,6 +63,13 @@ bao://aws/creds/deploy#access_key
 ```
 
 The path is relative to the OpenBao root, not to the KV mount, and must be listed in `KEYHOLDER_DYNAMIC`. Within one run each path is read once, so `#access_key` and `#secret_key` come from the same credential. See [Dynamic credentials](#dynamic-credentials).
+
+An **external** reference names an entry of a [provider](#providers), a store outside the vault:
+
+```text
+ext://pass/work/github#1
+      └ provider ┘└ entry ┘ └ line or field, optional
+```
 
 A **temporary** reference names a value the user handed over in the chat:
 
@@ -122,6 +130,42 @@ Output:
 The command runs **without a shell**: `exec` with the argument list, and stdin from the null device unless `stdin` is given. With `askpass`, Keyholder sets `SSH_ASKPASS`, `SUDO_ASKPASS` and `GIT_ASKPASS` to a helper of the run that prints the answer; the [logins tutorial](tutorials/logins.md) shows each case with the real programs. When a run hits `KEYHOLDER_TIMEOUT`, the command and every process it started are stopped. Pipes, redirections and `$VAR` are not interpreted, and special characters inside a secret are never treated as code.
 
 Errors (not allowed, out of scope, missing reference, access denied) come back as tool errors with a message the agent can act on, without URLs or vault response bodies.
+
+## Providers
+
+A provider is a store outside the vault that has a command-line tool: a password manager, the operating system's keychain, a cloud secret manager. You define it with one variable, `KEYHOLDER_PROVIDER_<NAME>`, whose value is the command that prints one entry, as a JSON list, with `{key}` where the entry's name goes:
+
+```bash
+KEYHOLDER_PROVIDER_PASS='["pass","show","{key}"]'
+```
+
+The agent then writes `{{ext://pass/work/github}}` wherever a placeholder goes. When the command runs, Keyholder starts `pass show work/github`, without a shell, and takes what it prints as the value, without the final line end. The agent chooses the entry, never the command. The value is masked in the output like any other.
+
+- `#<number>` at the end of the reference takes that line of the output: `{{ext://pass/work/github#1}}` is the first line, where `pass` keeps the password.
+- `#<name>` takes that field when the output is a JSON object: `{{ext://bw/db#password}}`.
+- The provider's name is the variable's suffix in lower case. The entry's name follows the rules of a [reference](#references) path.
+- The command runs with the environment of the server, so the tool finds its own session (`OP_SERVICE_ACCOUNT_TOKEN`, `BW_SESSION`, `GNUPGHOME`). It has 30 seconds, and what it writes to stderr is discarded.
+- `keyholder_list` names the providers, not their entries: tell the agent which entry to use.
+- Providers work without a vault: with no `BAO_*` set, `ext://` references still resolve, and `vault://`, `bao://` and `kh://` say that there is no session. `keyholder-mcp exec` accepts `ext://` references too.
+
+To put a prefix in front of every entry, write it in the command: `["pass","show","my-project/{key}"]`.
+
+| Store | The variable's value | Reference |
+| --- | --- | --- |
+| [pass](https://www.passwordstore.org/) | `["pass","show","{key}"]` | `{{ext://pass/work/github#1}}` |
+| gopass | `["gopass","show","-o","{key}"]` | `{{ext://gopass/work/github}}` |
+| 1Password | `["op","read","op://{key}"]` | `{{ext://op/Private/github/password}}` |
+| Bitwarden | `["bw","get","password","{key}"]` | `{{ext://bw/github}}` |
+| Bitwarden Secrets Manager | `["bws","secret","get","{key}"]` | `{{ext://bws/<secret id>#value}}` |
+| macOS Keychain | `["security","find-generic-password","-w","-s","{key}"]` | `{{ext://keychain/github}}` |
+| GNOME Keyring (Secret Service) | `["secret-tool","lookup","service","{key}"]` | `{{ext://keyring/github}}` |
+| AWS Secrets Manager | `["aws","secretsmanager","get-secret-value","--secret-id","{key}","--query","SecretString","--output","text"]` | `{{ext://awssm/prod/db#password}}` |
+| Google Secret Manager | `["gcloud","secrets","versions","access","latest","--secret","{key}"]` | `{{ext://gsm/api-token}}` |
+| Azure Key Vault | `["az","keyvault","secret","show","--vault-name","my-vault","--name","{key}","--query","value","-o","tsv"]` | `{{ext://akv/api-token}}` |
+| Doppler | `["doppler","secrets","get","{key}","--plain"]` | `{{ext://doppler/API_TOKEN}}` |
+| Infisical | `["infisical","secrets","get","{key}","--plain"]` | `{{ext://infisical/API_TOKEN}}` |
+
+The [providers tutorial](tutorials/providers.md) runs the `pass` line against the real tool. The other lines follow each tool's documentation and were not run in this project's CI.
 
 ## Dynamic credentials
 

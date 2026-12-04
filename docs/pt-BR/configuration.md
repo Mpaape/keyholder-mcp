@@ -15,6 +15,7 @@ O `keyholder-mcp` não tem arquivo de configuração nem flags além de `-versio
 | `KEYHOLDER_DYNAMIC` | vazio (nenhum) | Caminhos do OpenBao de [segredos dinâmicos](#credenciais-dinamicas) que o agente pode usar, separados por vírgula, pelo caminho exato: `aws/creds/deploy,gcp/roleset/viewer/token` |
 | `KEYHOLDER_TIMEOUT` | `5m` | Tempo máximo por execução, uma duração |
 | `KEYHOLDER_TEMP_TTL` | `1h` | Por quanto tempo fica guardado um valor entregue com [`/kh`](#kh-um-segredo-entregue-no-chat), uma duração |
+| `KEYHOLDER_PROVIDER_<NOME>` | — | Um [provedor](#provedores): o comando que imprime uma entrada de um cofre fora do OpenBao, como lista JSON com `{key}` |
 
 Uma duração é um número com uma unidade. As unidades são `ms`, `s`, `m` e `h`, e podem ser combinadas: `30s`, `2m`, `1h30m`.
 
@@ -62,6 +63,13 @@ bao://aws/creds/deploy#access_key
 ```
 
 O caminho é relativo à raiz do OpenBao, não ao mount do KV, e precisa estar em `KEYHOLDER_DYNAMIC`. Numa execução cada caminho é lido uma vez, então `#access_key` e `#secret_key` vêm da mesma credencial. Veja [Credenciais dinâmicas](#credenciais-dinamicas).
+
+Uma referência **externa** aponta para uma entrada de um [provedor](#provedores), um cofre fora do OpenBao:
+
+```text
+ext://pass/work/github#1
+      └ provedor ┘└ entrada ┘ └ linha ou campo, opcional
+```
 
 Uma referência **temporária** aponta para um valor que o usuário entregou no chat:
 
@@ -122,6 +130,42 @@ Saída:
 O comando roda **sem shell**: `exec` com a lista de argumentos, e stdin no dispositivo nulo quando `stdin` não é informado. Com `askpass`, o Keyholder aponta `SSH_ASKPASS`, `SUDO_ASKPASS` e `GIT_ASKPASS` para um auxiliar da execução, que imprime a resposta; o [tutorial de logins](tutorials/logins.md) mostra cada caso com os programas reais. Quando a execução atinge `KEYHOLDER_TIMEOUT`, o comando e todo processo que ele iniciou são encerrados. Pipes, redirecionamentos e `$VAR` não são interpretados, e caracteres especiais dentro de um segredo nunca viram código.
 
 Erros (não permitido, fora do escopo, referência inexistente, acesso negado) voltam como erro da tool, com uma mensagem que o agente consegue usar, sem URLs nem corpo de resposta do cofre.
+
+## Provedores
+
+Um provedor é um cofre fora do OpenBao que tem ferramenta de linha de comando: um gerenciador de senhas, as chaves do sistema operacional, um gerenciador de segredos de nuvem. Você o define com uma variável, `KEYHOLDER_PROVIDER_<NOME>`, cujo valor é o comando que imprime uma entrada, como lista JSON, com `{key}` onde vai o nome da entrada:
+
+```bash
+KEYHOLDER_PROVIDER_PASS='["pass","show","{key}"]'
+```
+
+O agente então escreve `{{ext://pass/work/github}}` onde vai um placeholder. Quando o comando executa, o Keyholder inicia `pass show work/github`, sem shell, e usa o que ele imprime como valor, sem a quebra de linha final. O agente escolhe a entrada, nunca o comando. O valor é mascarado na saída como qualquer outro.
+
+- `#<número>` no fim da referência pega aquela linha da saída: `{{ext://pass/work/github#1}}` é a primeira linha, onde o `pass` guarda a senha.
+- `#<nome>` pega aquele campo quando a saída é um objeto JSON: `{{ext://bw/db#password}}`.
+- O nome do provedor é o sufixo da variável em minúsculas. O nome da entrada segue as regras do caminho de uma [referência](#referencias).
+- O comando roda com o ambiente do servidor, então a ferramenta encontra a própria sessão (`OP_SERVICE_ACCOUNT_TOKEN`, `BW_SESSION`, `GNUPGHOME`). Ele tem 30 segundos, e o que escreve no stderr é descartado.
+- O `keyholder_list` mostra os provedores, não as entradas: diga ao agente qual entrada usar.
+- Provedores funcionam sem cofre: sem nenhum `BAO_*` definido, as referências `ext://` continuam resolvendo, e `vault://`, `bao://` e `kh://` avisam que não há sessão. O `keyholder-mcp exec` também aceita referências `ext://`.
+
+Para colocar um prefixo na frente de toda entrada, escreva-o no comando: `["pass","show","my-project/{key}"]`.
+
+| Cofre | O valor da variável | Referência |
+| --- | --- | --- |
+| [pass](https://www.passwordstore.org/) | `["pass","show","{key}"]` | `{{ext://pass/work/github#1}}` |
+| gopass | `["gopass","show","-o","{key}"]` | `{{ext://gopass/work/github}}` |
+| 1Password | `["op","read","op://{key}"]` | `{{ext://op/Private/github/password}}` |
+| Bitwarden | `["bw","get","password","{key}"]` | `{{ext://bw/github}}` |
+| Bitwarden Secrets Manager | `["bws","secret","get","{key}"]` | `{{ext://bws/<secret id>#value}}` |
+| Chaves do macOS | `["security","find-generic-password","-w","-s","{key}"]` | `{{ext://keychain/github}}` |
+| GNOME Keyring (Secret Service) | `["secret-tool","lookup","service","{key}"]` | `{{ext://keyring/github}}` |
+| AWS Secrets Manager | `["aws","secretsmanager","get-secret-value","--secret-id","{key}","--query","SecretString","--output","text"]` | `{{ext://awssm/prod/db#password}}` |
+| Google Secret Manager | `["gcloud","secrets","versions","access","latest","--secret","{key}"]` | `{{ext://gsm/api-token}}` |
+| Azure Key Vault | `["az","keyvault","secret","show","--vault-name","my-vault","--name","{key}","--query","value","-o","tsv"]` | `{{ext://akv/api-token}}` |
+| Doppler | `["doppler","secrets","get","{key}","--plain"]` | `{{ext://doppler/API_TOKEN}}` |
+| Infisical | `["infisical","secrets","get","{key}","--plain"]` | `{{ext://infisical/API_TOKEN}}` |
+
+O [tutorial de provedores](tutorials/providers.md) roda a linha do `pass` contra a ferramenta real. As outras linhas seguem a documentação de cada ferramenta e não foram executadas no CI deste projeto.
 
 ## Credenciais dinâmicas
 

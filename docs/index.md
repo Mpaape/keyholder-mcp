@@ -1,6 +1,6 @@
 # Your AI agent uses the credential. It never sees it.
 
-<p class="lede">Keyholder MCP is an <a href="https://modelcontextprotocol.io">MCP</a> server over <a href="https://openbao.org">OpenBao</a>. The agent writes a reference; Keyholder puts the real value into the command only when it runs, and hands the output back with the value masked. Access ends on its own.</p>
+<p class="lede">Keyholder MCP is an <a href="https://modelcontextprotocol.io">MCP</a> server over <a href="https://openbao.org">OpenBao</a>, or over the password manager you already use. The agent writes a reference; Keyholder puts the real value into the command only when it runs, and hands the output back with the value masked. Access ends on its own.</p>
 
 <p class="actions"><a href="getting-started.md">Get started</a><a href="tutorials/index.md">Tutorials</a><a href="https://github.com/Mpaape/keyholder-mcp/releases">Download</a></p>
 
@@ -28,6 +28,7 @@ Agents need API keys, passwords, cloud credentials and tokens to do real work. P
 | by asking a helper: ssh with a password, `sudo -A`, git | `askpass` | [Logins](tutorials/logins.md) |
 | as a private key: ssh, scp, git over SSH | `ssh_keys`, an agent for that run | [Logins](tutorials/logins.md) |
 | as cloud credentials made for one run: aws, gcloud | `credentials` | [Cloud credentials](tutorials/cloud.md) |
+| from your password manager: pass, 1Password, Bitwarden, a keychain | `{{ext://provider/entry}}`, with no vault needed | [A password manager as the store](tutorials/providers.md) |
 | from you, typed in the chat without the model seeing it | `/kh`, then `{{kh://id}}` | [Handing over a secret](tutorials/handover.md) |
 
 ## What it protects, and what it does not

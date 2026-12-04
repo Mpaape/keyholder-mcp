@@ -11,6 +11,22 @@ fn main() {
         exit(keyholder_mcp::askpass::run());
     }
     let args: Vec<String> = env::args().skip(1).collect();
+    // As a provider's command: prints the entry named by the next argument,
+    // the way a password manager's command-line tool does.
+    if args.first().map(String::as_str) == Some("provider") {
+        match args.get(1).map(String::as_str) {
+            Some("work/github") => println!("pw-fake-from-a-provider\nuser: ana"),
+            Some("db") => {
+                println!(r#"{{"username":"ana","password":"pw-fake-json-field","port":5432}}"#)
+            }
+            Some("noisy") => {
+                eprintln!("pw-fake-on-stderr");
+                exit(4);
+            }
+            _ => exit(1),
+        }
+        return;
+    }
     match env::var("KH_EXEC_HELPER").as_deref() {
         Ok("exit3") => exit(3),
         Ok("sleep") => std::thread::sleep(std::time::Duration::from_secs(60)),

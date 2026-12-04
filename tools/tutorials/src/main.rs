@@ -27,6 +27,7 @@ mod tutorials {
     pub mod handover;
     pub mod logins;
     pub mod masking;
+    pub mod providers;
     pub mod quickstart;
     pub mod server;
 }
@@ -43,6 +44,7 @@ const TUTORIALS: &[&Tutorial] = &[
     &tutorials::masking::TUTORIAL,
     &tutorials::handover::TUTORIAL,
     &tutorials::logins::TUTORIAL,
+    &tutorials::providers::TUTORIAL,
     &tutorials::cloud::TUTORIAL,
     &tutorials::server::TUTORIAL,
 ];
@@ -323,6 +325,8 @@ fn in_container(
         "KH_BIN_DIR=/kh/bin",
         "--env",
         "KH_OUT_DIR=/out",
+        "--env",
+        "HOME=/home/agent",
         "--env",
         "PATH=/kh/bao:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
         &container.0,

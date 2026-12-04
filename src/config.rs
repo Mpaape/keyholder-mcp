@@ -8,6 +8,9 @@
 //!                      separated, for example aws/creds/deploy,gcp/roleset/viewer/token
 //! KEYHOLDER_TIMEOUT    maximum time per run (default: 5m)
 //! KEYHOLDER_TEMP_TTL   how long a value given with /kh is kept (default: 1h)
+//! KEYHOLDER_PROVIDER_<NAME>   a command that prints one secret of a store
+//!                      outside the vault, as a JSON list with {key}, for
+//!                      example ["pass","show","{key}"]
 //! ```
 //!
 //! The vault's address, token and TLS settings are read by [`crate::bao::Config`].
@@ -17,6 +20,7 @@ use std::time::Duration;
 
 use crate::clock;
 use crate::error::{Error, Result};
+use crate::provider::Providers;
 use crate::refs;
 use crate::runner;
 
@@ -30,11 +34,15 @@ pub struct Config {
     pub dynamic: Vec<String>,
     pub timeout: Duration,
     pub temp_ttl: Duration,
+    /// Stores outside the vault, reached through `ext://` references.
+    pub providers: Providers,
 }
 
 impl Config {
     pub fn from_env() -> Result<Self> {
-        Self::from_lookup(|name| std::env::var(name).ok())
+        let mut cfg = Self::from_lookup(|name| std::env::var(name).ok())?;
+        cfg.providers = Providers::from_vars(std::env::vars())?;
+        Ok(cfg)
     }
 
     /// Builds the configuration from any source of variables.
@@ -74,6 +82,7 @@ impl Config {
             dynamic,
             timeout: duration("KEYHOLDER_TIMEOUT", runner::DEFAULT_TIMEOUT)?,
             temp_ttl: duration("KEYHOLDER_TEMP_TTL", DEFAULT_TEMP_TTL)?,
+            providers: Providers::default(),
         })
     }
 }

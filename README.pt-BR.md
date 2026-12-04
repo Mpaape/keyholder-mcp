@@ -70,6 +70,17 @@ Nem todo programa aceita a senha como argumento. O `keyholder_run` entrega a cad
 
 Com `ssh_keys` a chave fica num ssh-agent iniciado para aquela execução e encerrado ao final; ela nunca vira arquivo. O [tutorial de logins](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/logins/) roda tudo isso contra um servidor SSH real, sudo, su e git.
 
+## Seu gerenciador de senhas como cofre
+
+Sem cofre? Uma variável indica o comando que imprime uma entrada do gerenciador que você já usa, e o agente usa as entradas por referência:
+
+```bash
+KEYHOLDER_PROVIDER_PASS='["pass","show","{key}"]'        # depois: {{ext://pass/work/github#1}}
+KEYHOLDER_PROVIDER_OP='["op","read","op://{key}"]'       # depois: {{ext://op/Private/github/password}}
+```
+
+O mesmo vale para Bitwarden, as Chaves do macOS, o GNOME Keyring e os gerenciadores de segredos de nuvem: veja [Provedores](https://mpaape.github.io/keyholder-mcp/pt-BR/configuration/#provedores). O [tutorial](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/providers/) roda isso contra o `pass` de verdade.
+
 ## Credenciais de nuvem
 
 Com o plugin de segredos da AWS ou do GCP do OpenBao, `credentials: ["aws:aws/creds/deploy"]` dá à AWS CLI uma chave criada para aquela execução e revogada quando ela termina; `gcp:` dá ao gcloud um arquivo com o token de acesso. Veja [Credenciais de nuvem](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/cloud/).

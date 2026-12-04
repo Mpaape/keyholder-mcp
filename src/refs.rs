@@ -23,6 +23,16 @@
 //!      └─ id ─┘
 //! ```
 //!
+//! An `ext://` reference points at an entry of a provider the operator
+//! defined: a password manager or another store with a command-line tool
+//! ([`crate::provider`]). The optional part after `#` picks a line or a
+//! field of what the provider prints:
+//!
+//! ```text
+//! ext://pass/work/github#1
+//!       └─── path ─────┘ └ key
+//! ```
+//!
 //! `path` is relative to the KV mount for `vault://` and to the OpenBao root
 //! for `bao://`; `key` is the field in the response.
 
@@ -39,12 +49,15 @@ pub const SCHEME: &str = "vault://";
 pub const DYNAMIC_SCHEME: &str = "bao://";
 /// Temporary value of this session.
 pub const TEMP_SCHEME: &str = "kh://";
+/// Entry of a provider outside the vault.
+pub const EXTERNAL_SCHEME: &str = "ext://";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RefKind {
     Stored,
     Dynamic,
     Temporary,
+    External,
 }
 
 /// Identifies one field of a secret.
@@ -84,6 +97,16 @@ impl Ref {
         }
     }
 
+    /// An entry of a provider: `path` is the provider's name and the entry,
+    /// `key` what to pick from the output (empty for all of it).
+    pub fn external(path: impl Into<String>, key: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            key: key.into(),
+            kind: RefKind::External,
+        }
+    }
+
     pub fn is_dynamic(&self) -> bool {
         self.kind == RefKind::Dynamic
     }
@@ -113,6 +136,8 @@ impl fmt::Display for Ref {
             RefKind::Stored => write!(f, "{SCHEME}{}/{}", self.path, self.key),
             RefKind::Dynamic => write!(f, "{DYNAMIC_SCHEME}{}#{}", self.path, self.key),
             RefKind::Temporary => write!(f, "{TEMP_SCHEME}{}", self.path),
+            RefKind::External if self.key.is_empty() => write!(f, "{EXTERNAL_SCHEME}{}", self.path),
+            RefKind::External => write!(f, "{EXTERNAL_SCHEME}{}#{}", self.path, self.key),
         }
     }
 }
@@ -139,6 +164,17 @@ pub fn parse(s: &str) -> Result<Ref> {
             return Err(invalid(format!("{s:?}")));
         }
         return Ok(Ref::dynamic(path, key));
+    }
+    if let Some(rest) = s.strip_prefix(EXTERNAL_SCHEME) {
+        let (path, key) = rest.split_once('#').unwrap_or((rest, ""));
+        // A provider's name and at least one segment for the entry.
+        let complete = path.contains('/') && valid_path(path).is_ok();
+        if !complete || (rest.contains('#') && valid_key(key).is_err()) {
+            return Err(invalid(format!(
+                "{s:?} needs a provider and an entry: ext://provider/entry"
+            )));
+        }
+        return Ok(Ref::external(path, key));
     }
     if let Some(id) = s.strip_prefix(TEMP_SCHEME) {
         if !valid_segment(id) {
@@ -184,12 +220,20 @@ pub fn valid_key(key: &str) -> Result<()> {
 }
 
 static PLACEHOLDER_RE: LazyLock<Regex> =
-    LazyLock::new(|| crate::pattern(r"\{\{\s*((?:vault|bao|kh)://[^{}\s]+)\s*\}\}"));
+    LazyLock::new(|| crate::pattern(r"\{\{\s*((?:vault|bao|kh|ext)://[^{}\s]+)\s*\}\}"));
 
-/// Whether the text contains any `{{vault://...}}`, `{{bao://...}}` or
-/// `{{kh://...}}`.
+/// Whether the text contains any `{{vault://...}}`, `{{bao://...}}`,
+/// `{{kh://...}}` or `{{ext://...}}`.
 pub fn has_placeholder(s: &str) -> bool {
     PLACEHOLDER_RE.is_match(s)
+}
+
+/// Whether the text has a placeholder that only a session with the vault
+/// can resolve: any of them except `{{ext://...}}`.
+pub fn needs_vault(s: &str) -> bool {
+    PLACEHOLDER_RE
+        .captures_iter(s)
+        .any(|caps| !caps[1].starts_with(EXTERNAL_SCHEME))
 }
 
 /// Returns the value of a reference. Errors must not contain the value.
@@ -249,6 +293,39 @@ mod tests {
             ("my-project/dev", "API_TOKEN")
         );
         assert_eq!(r.to_string(), "vault://my-project/dev/API_TOKEN");
+    }
+
+    #[test]
+    fn parse_external() {
+        let r = parse("ext://pass/work/github").unwrap();
+        assert_eq!(
+            (r.path.as_str(), r.key.as_str(), r.kind),
+            ("pass/work/github", "", RefKind::External)
+        );
+        assert_eq!(r.to_string(), "ext://pass/work/github");
+        let r = parse("ext://bw/db#password").unwrap();
+        assert_eq!((r.path.as_str(), r.key.as_str()), ("bw/db", "password"));
+        assert_eq!(r.to_string(), "ext://bw/db#password");
+        assert_eq!(parse("ext://pass/x#1").unwrap().key, "1");
+        for s in [
+            "ext://pass",
+            "ext://",
+            "ext://pass/",
+            "ext://pass/a b",
+            "ext://pass/x#",
+            "ext://pass/../x",
+        ] {
+            assert!(parse(s).expect_err(s).is(Kind::Invalid), "{s}");
+        }
+    }
+
+    #[test]
+    fn only_ext_placeholders_do_without_the_vault() {
+        assert!(!needs_vault("-H {{ext://pass/x}} plain"));
+        assert!(!needs_vault("no placeholder"));
+        assert!(needs_vault("{{ext://pass/x}} {{vault://p/K}}"));
+        assert!(needs_vault("{{kh://abc23456}}"));
+        assert!(has_placeholder("{{ext://pass/x#1}}"));
     }
 
     #[test]
