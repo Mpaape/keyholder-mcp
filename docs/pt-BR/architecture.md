@@ -85,10 +85,12 @@ Um crate Rust. O `src/main.rs` é o binário `keyholder-mcp` (o servidor, o `exe
 
 | Caminho | Responsabilidade | Depende de |
 | --- | --- | --- |
-| `src/main.rs` | Escolhe o servidor, o `exec`, o `stash` ou o auxiliar askpass; lê a configuração; remove as variáveis de token do próprio ambiente | tudo abaixo |
+| `src/main.rs` | Escolhe o servidor, o `exec`, o `stash`, o `console` ou o auxiliar askpass; lê a configuração; remove as variáveis de token do próprio ambiente | tudo abaixo |
 | `src/server.rs` | Abre a sessão, serve as três tools MCP, escreve a linha de auditoria, liga o runner ao cofre | `runner`, `bao`, `inbox`, `config`, `rmcp` |
 | `src/runner.rs` | Lista de comandos, expansão de placeholders, o que o filho recebe (argumentos, ambiente, arquivos, entrada padrão), exec sem shell, filtro de ambiente, limites | `refs`, `mask`, `askpass` |
 | `src/runner/agent.rs` | Um ssh-agent para uma execução, para `ssh_keys` | `ssh-agent`, `ssh-add` |
+| `src/console.rs` | `keyholder-mcp console`: a página local para entrar, guardar valores, emitir sessões e entregar um valor; suas proteções (loopback, chave de abertura e cookie, host, origem, token do formulário) | `bao`, `inbox`, `axum` |
+| `src/bao/admin.rs` | O que só o console faz com o token da pessoa: gravar e remover valores, gravar a política de leitura, emitir um token de sessão embrulhado, sair | `bao` |
 | `src/askpass.rs` | As respostas de `askpass` e o auxiliar que ssh, sudo e git executam para obtê-las | `serde_json` |
 | `src/provider.rs` | Cofres fora do OpenBao: roda o comando do operador para uma referência `ext://` | biblioteca padrão |
 | `src/bao.rs` | Cliente do OpenBao: unwrap ou login, leitura do KV v2, listagem, status, leituras e escritas dinâmicas com revogação de lease, os valores temporários da sessão, erros limpos | `refs`, `reqwest` |

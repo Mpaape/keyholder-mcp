@@ -17,6 +17,7 @@ pub mod askpass;
 pub mod bao;
 pub mod clock;
 pub mod config;
+pub mod console;
 pub mod error;
 pub mod exec;
 pub mod inbox;

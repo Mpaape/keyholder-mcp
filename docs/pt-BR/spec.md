@@ -133,5 +133,6 @@ Decidido: OpenBao como cofre; Rust como linguagem (originalmente Go, até a 0.4.
 3. **`keyholder_request_access`:** o agente pede, o humano aprova com TOTP, um novo token embrulhado chega ao servidor.
 4. ~~**Guia de servidor persistente:** armazenamento, TLS e unseal~~: feito na v0.3.0 ([cofre persistente](server.md)).
 5. ~~**SSH**~~: feito na v0.5.0, com os mecanismos do próprio programa em vez de um adaptador: `askpass` para senha ou frase e `ssh_keys` para uma chave num agente da execução ([logins](tutorials/logins.md)). Um adaptador de navegador continua pendente.
+8. ~~**Um console para a pessoa no cofre**~~: feito na v0.6.0 ([Console](console.md)): entrar de vários jeitos, guardar valores, emitir sessões, pelo navegador.
 7. ~~**Cofres além do OpenBao**~~: feito na v0.5.0 como [provedores](configuration.md#provedores), para gerenciadores de senhas e outros cofres com ferramenta de linha de comando, e como [métodos de login](configuration.md#login-no-cofre) para o próprio cofre.
 6. ~~**Upstream:** propor "executar com variáveis injetadas"~~: entregue como `keyholder-mcp exec` ([configuração](configuration.md#exec-um-servico-com-os-segredos-no-ambiente)); acesso temporário a um projeto existente continua.

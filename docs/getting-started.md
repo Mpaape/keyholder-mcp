@@ -44,6 +44,9 @@ For real use, run a persistent OpenBao with TLS: [Persistent vault](server.md) s
 
 ## 4. Store a secret and a policy
 
+**From the browser:** `keyholder-mcp console` does steps 4 and 5 on a page: sign in (with `root-dev` for this first try), keep the secret, and issue the session, with the configuration for your client filled in. See [Console](console.md), then go to step 7. The steps below do the same with the `bao` command line.
+
+
 In another terminal, as the vault administrator:
 
 ```bash
