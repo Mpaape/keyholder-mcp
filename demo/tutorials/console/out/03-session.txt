@@ -3,7 +3,29 @@
 browser> Issue the session: policy my-project-read, lasts 1h, commands curl
 page>    Done: Session issued: the token and the lines for your client are below.
 
-page> Your session is ready: export BAO_WRAPPING_TOKEN=<wrapped token>, and the configuration for Claude Code, Cursor and Codex.
+page> Your session is ready
+  1. In the terminal (bash, zsh)
+export BAO_WRAPPING_TOKEN=<wrapped token>
+  2. Claude Code: .mcp.json in the project
+{
+  "mcpServers": {
+    "keyholder": {
+      "type": "stdio",
+      "command": "keyholder-mcp",
+      "env": {
+        "BAO_ADDR": "http://127.0.0.1:18200",
+        "BAO_WRAPPING_TOKEN": "${BAO_WRAPPING_TOKEN}",
+        "KEYHOLDER_SCOPE": "my-project",
+        "KEYHOLDER_ALLOW": "curl"
+      }
+    }
+  }
+}
+
+The address is the one typed at sign-in, not the console's default. The person signs out of the console before starting the agent: the session token does not depend on the console's.
+
+browser> Sign out
+page>    Done: Signed out; the token of this sign-in was revoked.
 
 $ bao policy read my-project-read
 # Written by the Keyholder console: read and list secret/my-project.

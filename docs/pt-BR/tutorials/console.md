@@ -33,13 +33,13 @@ A página lista referências, nunca valores. O último comando, fora do console,
 
 ## 3. Emitir uma sessão
 
-O console grava a política de leitura do projeto e entrega um token embrulhado; um agente iniciado com ele lista o projeto e chama a API com o valor guardado no passo 2.
+O console grava a política de leitura do projeto e entrega um token embrulhado, com a configuração do cliente. O console foi iniciado sem `BAO_ADDR`, então o endereço padrão dele é `https://127.0.0.1:8200`; a configuração traz o endereço digitado no login. Depois a pessoa sai, e só então o agente é iniciado: a sessão não depende do login do console. O agente lista o projeto e chama a API com o valor guardado no passo 2.
 
 ```text
 --8<-- "demo/tutorials/console/expected/03-session.txt"
 ```
 
-## 4. Outros jeitos de entrar
+## 4. Entrar com AppRole e com um token
 
 Sair revoga o token de um login; um token que você digitou fica como estava. No fim, todas as páginas que o console serviu nesta execução são vasculhadas atrás das senhas, do secret id e dos valores digitados nelas.
 

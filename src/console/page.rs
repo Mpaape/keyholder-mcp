@@ -128,7 +128,7 @@ pub fn document(
             ("notice bad", "alert", lang.t("Not done", "Não foi feito"))
         };
         format!(
-            "<div class=\"{class}\" role=\"{role}\"><strong>{head}</strong>{}</div>",
+            "<div class=\"{class}\" id=\"notice\" tabindex=\"-1\" role=\"{role}\"><strong>{head}</strong>{}</div>",
             escape(&n.text)
         )
     });

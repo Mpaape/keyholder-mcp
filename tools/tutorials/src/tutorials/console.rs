@@ -56,7 +56,7 @@ const ADMIN_POLICY: &str = r#"path "secret/data/my-project/*" { capabilities = [
 path "secret/metadata/my-project" { capabilities = ["list"] }
 path "secret/metadata/my-project/*" { capabilities = ["list", "read", "delete"] }
 path "sys/policies/acl/my-project-read" { capabilities = ["create", "update", "read"] }
-path "auth/token/create" { capabilities = ["create", "update", "sudo"] }
+path "auth/token/create-orphan" { capabilities = ["create", "update", "sudo"] }
 "#;
 
 static NOTICE: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -70,6 +70,8 @@ static CSRF: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"name="csrf" value="([0-9a-f]+)""#).ok());
 static WRAPPED: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"export BAO_WRAPPING_TOKEN=([A-Za-z0-9._-]+)").ok());
+static SNIPPET: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?s)<h3>([^<]*)</h3><pre><code>(.*?)</code></pre>").ok());
 static LAUNCH: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"http://127\.0\.0\.1:[0-9]+/\?k=[0-9a-f]+").ok());
 
@@ -100,10 +102,14 @@ fn setup(t: &mut Ctx) -> Result<()> {
         "auth/approle/role/deploy-bot",
         "token_policies=project-admin",
     ]))?;
+    // Started with no BAO_ADDR of the vault: its default is the address a
+    // persistent vault has, and the person types the real one in the form.
+    // The configuration a session shows must carry the one typed.
     let console = Cmd::new(
         "keyholder-mcp",
         &["console", "--port", &PORT.to_string(), "--no-browser"],
-    );
+    )
+    .env("BAO_ADDR", "https://127.0.0.1:8200");
     t.spawn(&console, "console.log")?;
     t.wait_for("the console", "console.log", |ctx| {
         std::fs::read_to_string(ctx.work().join("console.log"))
@@ -306,7 +312,33 @@ fn session(t: &mut Ctx) -> Result<()> {
         .and_then(|re| re.captures_iter(&pages).last())
         .map(|c| c[1].to_owned())
         .ok_or("the console showed no session token")?;
-    t.note("page> Your session is ready: export BAO_WRAPPING_TOKEN=<wrapped token>, and the configuration for Claude Code, Cursor and Codex.")?;
+    // What the person copies from the page: the first two blocks, with
+    // the token by its name.
+    let html = pages
+        .rsplit("<!doctype html>")
+        .find(|page| page.contains("export BAO_WRAPPING_TOKEN="))
+        .unwrap_or_default();
+    let blocks: Vec<String> = SNIPPET
+        .as_ref()
+        .map(|re| {
+            re.captures_iter(html)
+                .take(2)
+                .map(|c| {
+                    format!(
+                        "  {}\n{}",
+                        unescape(&c[1]),
+                        unescape(&c[2]).replace(&wrapped, "<wrapped token>")
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    t.note(&format!(
+        "page> Your session is ready\n{}",
+        blocks.join("\n")
+    ))?;
+    t.note("The address is the one typed at sign-in, not the console's default. The person signs out of the console before starting the agent: the session token does not depend on the console's.")?;
+    submit(t, "Sign out", "/signout", &[])?;
     t.show_admin(&["policy", "read", "my-project-read"])?;
     t.show_as(
         "BAO_WRAPPING_TOKEN=<from the console> khcall keyholder_list keyholder_run '{\"command\":\"curl\",\"args\":[\"-sS\",\"-H\",\"Authorization: Bearer {{vault://my-project/dev/API_TOKEN}}\",\"http://127.0.0.1:18080/\"]}'",
@@ -326,8 +358,7 @@ fn session(t: &mut Ctx) -> Result<()> {
 }
 
 fn other_logins(t: &mut Ctx) -> Result<()> {
-    t.step("Sign out, and sign in with AppRole and with a token")?;
-    submit(t, "Sign out", "/signout", &[])?;
+    t.step("Sign in with AppRole and with a token")?;
     let role_id = t.quiet(&t.admin(&[
         "read",
         "-field=role_id",

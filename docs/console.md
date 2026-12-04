@@ -28,14 +28,14 @@ The [console tutorial](tutorials/console.md) runs every step below against a rea
 
 Each method has a **login path** field for a method enabled somewhere other than its default path. For signing in through a browser (OIDC) or any other method, use the vault's own web UI, at `/ui/` of its address, and sign in to the console with a token from there.
 
-The account needs to write the project's secrets, write a policy and create tokens. A policy for that, with `my-project` as the project:
+The account needs to write the project's secrets, write a policy and create tokens without a parent (`create-orphan`), so the agent's session outlives the console's sign-in. A policy for that, with `my-project` as the project:
 
 ```hcl
 path "secret/data/my-project/*" { capabilities = ["create", "read", "update", "delete"] }
 path "secret/metadata/my-project" { capabilities = ["list"] }
 path "secret/metadata/my-project/*" { capabilities = ["list", "read", "delete"] }
 path "sys/policies/acl/my-project-read" { capabilities = ["create", "update", "read"] }
-path "auth/token/create" { capabilities = ["create", "update", "sudo"] }
+path "auth/token/create-orphan" { capabilities = ["create", "update", "sudo"] }
 ```
 
 The token stays in the console's memory. A token the console got by logging in is revoked when you sign out or stop the console; a token you typed is yours, and the console leaves it as it was.
@@ -51,6 +51,8 @@ The page lists the project's secrets by reference, `{{vault://my-project/dev/API
 1. it writes a policy that reads and lists this project only (by default `<project>-read`);
 2. it creates a token with that policy, and any others you list, lasting the time you choose (`8h` by default);
 3. it shows the token **wrapped**, once: it works one time, within 15 minutes.
+
+The token is an orphan: signing out of the console, stopping it or the end of your own login does not end the agent's session; only its own time does, or revoking it in the vault.
 
 Below the token the page has the configuration for Claude Code, Cursor and Codex, with your vault address, project and allowed commands filled in. The configuration reads the token from the environment, so no file holds it: put the `export` line in the terminal that starts your client, then start it. To renew access later, issue a new session and restart the client.
 

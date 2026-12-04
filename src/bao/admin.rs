@@ -34,6 +34,11 @@ impl Store {
         &self.scope
     }
 
+    /// The address of the vault this session talks to.
+    pub fn addr(&self) -> &str {
+        &self.c.addr
+    }
+
     /// The KV mount of the project.
     pub fn mount(&self) -> &str {
         &self.mount
@@ -124,7 +129,9 @@ impl Store {
     }
 
     /// Creates a token for the agent with these policies, lasting `ttl` at
-    /// most, and returns it wrapped: usable once, within `wrap_ttl`.
+    /// most, and returns it wrapped: usable once, within `wrap_ttl`. The
+    /// token is an orphan: it does not die when the console's own token is
+    /// revoked at sign-out or runs out.
     pub async fn issue_session(
         &self,
         policies: &[String],
@@ -141,7 +148,7 @@ impl Store {
         let (status, sec) = self
             .c
             .send_wrapped(
-                "auth/token/create",
+                "auth/token/create-orphan",
                 &body,
                 &format!("{}s", wrap_ttl.as_secs()),
             )

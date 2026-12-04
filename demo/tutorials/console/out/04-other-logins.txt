@@ -1,7 +1,4 @@
-# Sign out, and sign in with AppRole and with a token
-
-browser> Sign out
-page>    Done: Signed out; the token of this sign-in was revoked.
+# Sign in with AppRole and with a token
 
 browser> AppRole: role id <deploy-bot's>, secret id <a new one>
 page>    Done: Signed in.

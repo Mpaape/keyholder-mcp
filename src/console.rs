@@ -814,7 +814,7 @@ fn issued_section(c: &Console, lang: Lang, store: &Store, issued: &Issued) -> St
         ),
     );
     let mut env = vec![
-        ("BAO_ADDR".to_owned(), c.base.addr.clone()),
+        ("BAO_ADDR".to_owned(), store.addr().to_owned()),
         ("KEYHOLDER_SCOPE".to_owned(), store.scope().to_owned()),
         ("KEYHOLDER_ALLOW".to_owned(), issued.allow.clone()),
     ];
@@ -1050,7 +1050,7 @@ async fn put_secret(
         }
         Err(e) => c.tell(false, e.to_string()).await,
     }
-    see_other("/#secrets", &[])
+    see_other("/#notice", &[])
 }
 
 async fn remove_secret(
@@ -1076,7 +1076,7 @@ async fn remove_secret(
         }
         Err(e) => c.tell(false, e.to_string()).await,
     }
-    see_other("/#secrets", &[])
+    see_other("/#notice", &[])
 }
 
 async fn issue_session(
@@ -1093,7 +1093,7 @@ async fn issue_session(
     };
     let fail = |text: String| async {
         c.tell(false, text).await;
-        see_other("/#session", &[])
+        see_other("/#notice", &[])
     };
     let Some(ttl) = clock::parse_duration(get_field(&form, "ttl")).filter(|d| !d.is_zero()) else {
         return fail(
@@ -1166,7 +1166,7 @@ async fn hand_over(
     if value.is_empty() {
         c.tell(false, lang.t("The value is empty.", "O valor está vazio."))
             .await;
-        return see_other("/#handover", &[]);
+        return see_other("/#notice", &[]);
     }
     #[cfg(unix)]
     let result = crate::inbox::deliver(&dir, value, Duration::from_secs(2)).await;
@@ -1199,7 +1199,7 @@ async fn hand_over(
         Ok(_) => {}
         Err(e) => c.tell(false, e.to_string()).await,
     }
-    see_other("/#handover", &[])
+    see_other("/#notice", &[])
 }
 
 #[cfg(test)]

@@ -28,14 +28,14 @@ O [tutorial do console](tutorials/console.md) roda cada passo abaixo contra um O
 
 Cada método tem um campo **caminho do login** para um método habilitado fora do caminho padrão. Para entrar pelo navegador (OIDC) ou por outro método, use a interface web do próprio cofre, em `/ui/` do endereço dele, e entre no console com um token de lá.
 
-A conta precisa gravar os segredos do projeto, gravar uma política e criar tokens. Uma política para isso, com `my-project` como projeto:
+A conta precisa gravar os segredos do projeto, gravar uma política e criar tokens sem pai (`create-orphan`), para a sessão do agente sobreviver ao login do console. Uma política para isso, com `my-project` como projeto:
 
 ```hcl
 path "secret/data/my-project/*" { capabilities = ["create", "read", "update", "delete"] }
 path "secret/metadata/my-project" { capabilities = ["list"] }
 path "secret/metadata/my-project/*" { capabilities = ["list", "read", "delete"] }
 path "sys/policies/acl/my-project-read" { capabilities = ["create", "update", "read"] }
-path "auth/token/create" { capabilities = ["create", "update", "sudo"] }
+path "auth/token/create-orphan" { capabilities = ["create", "update", "sudo"] }
 ```
 
 O token fica na memória do console. Um token que o console obteve fazendo login é revogado quando você sai ou para o console; um token que você digitou é seu, e o console o deixa como estava.
@@ -51,6 +51,8 @@ A página lista os segredos do projeto pela referência, `{{vault://my-project/d
 1. grava uma política que só lê e lista este projeto (por padrão `<projeto>-read`);
 2. cria um token com essa política, e outras que você listar, durando o tempo que você escolher (`8h` por padrão);
 3. mostra o token **embrulhado**, uma vez: ele funciona uma vez, em até 15 minutos.
+
+O token é órfão: sair do console, pará-lo ou o fim do seu próprio login não encerra a sessão do agente; só o tempo dela, ou revogá-la no cofre.
 
 Abaixo do token a página traz a configuração para Claude Code, Cursor e Codex, com o endereço do cofre, o projeto e os comandos permitidos já preenchidos. A configuração lê o token do ambiente, então nenhum arquivo o guarda: coloque a linha `export` no terminal que inicia o seu cliente e inicie-o. Para renovar o acesso depois, emita uma nova sessão e reinicie o cliente.
 
