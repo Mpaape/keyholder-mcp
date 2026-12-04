@@ -17,8 +17,6 @@ quality_gates:
     - engine: gitleaks    # secrets anywhere in the PR's commits
       required: true
     - engine: semgrep     # SAST: fails only on lines the PR added
-    - engine: govet       # go vet on the packages the PR touches
-      fail_on: warning
 
 deliberation:
   enabled: true           # the model may read repository files, within limits
@@ -26,12 +24,5 @@ deliberation:
   max_cost_tokens: 60000
   per_tool_timeout_seconds: 120
 
-# Reviewed false positives. Each exception covers only the exact rule and file
-# and expires on its own. Real secrets are still covered by gitleaks.
-exceptions:
-  - repo: Mpaape/keyholder-mcp
-    rule: analysis/hardcoded-secret
-    path: internal/bao/bao.go
-    owner: Mpaape
-    reason: EnvWrappingToken and EnvToken hold environment variable names (BAO_WRAPPING_TOKEN, BAO_TOKEN), not secrets
-    expires: 2027-04-13
+# A reviewed false positive goes in "exceptions", with the exact rule and
+# file, owner, reason and expiry (docs/review.md). None is in place.

@@ -9,6 +9,10 @@ name: Release
 #   release yet: creates the tag vX.Y.Z at that commit and releases it.
 #
 # Path filters are not evaluated for tag pushes, so a tag always runs.
+#
+# Each target is built on a runner of its own system, so nothing is
+# cross-compiled except the Intel macOS binary. The Linux binaries are built
+# on Ubuntu 22.04 and need glibc 2.35 or later.
 
 on:
   push:
@@ -17,17 +21,20 @@ on:
     paths: [CHANGELOG.md]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  release:
+  version:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      skip: ${{ steps.v.outputs.skip }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Version
         id: v
         env:
@@ -45,48 +52,105 @@ jobs:
               echo "$tag is already released"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
             fi
           fi
+          # The crate carries the same version the release is named after.
+          crate="$(grep -m1 -oE '^version = "[^"]+"' Cargo.toml | cut -d'"' -f2)"
+          if [ "v${crate}" != "$tag" ]; then
+            echo "::error::Cargo.toml says ${crate} but the release is ${tag}; set version in Cargo.toml and run cargo update -w"
+            exit 1
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "skip=false" >> "$GITHUB_OUTPUT"
-      - if: steps.v.outputs.skip != 'true'
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: Verify modules
-        if: steps.v.outputs.skip != 'true'
-        run: go mod verify
+
+  build:
+    name: build (${{ matrix.name }})
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { name: linux_amd64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, test: true }
+          - { name: linux_arm64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, test: true }
+          - { name: darwin_arm64, os: macos-latest, target: aarch64-apple-darwin, test: true }
+          - { name: darwin_amd64, os: macos-latest, target: x86_64-apple-darwin, test: false }
+          - { name: windows_amd64, os: windows-latest, target: x86_64-pc-windows-msvc, test: true }
+          - { name: windows_arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc, test: true }
+    runs-on: ${{ matrix.os }}
+    env:
+      # The version the binaries report: the tag, without the "v".
+      TAG: ${{ needs.version.outputs.tag }}
+      # Read by the steps as variables, never pasted into a script.
+      TARGET: ${{ matrix.target }}
+      NAME: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Toolchain
+        shell: bash
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
       - name: Test
-        if: steps.v.outputs.skip != 'true'
-        run: go test ./...
+        if: matrix.test
+        shell: bash
+        run: cargo test --locked --target "$TARGET"
       - name: Build
-        if: steps.v.outputs.skip != 'true'
-        env:
-          TAG: ${{ steps.v.outputs.tag }}
+        shell: bash
         run: |
           set -euo pipefail
-          version="${TAG#v}"
-          mkdir -p dist
-          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-            os="${target%/*}"; arch="${target#*/}"; ext=""; [ "$os" = windows ] && ext=".exe"
-            name="keyholder-mcp_${version}_${os}_${arch}"
-            mkdir -p "build/$name"
-            for cmd in keyholder-mcp khcall; do
-              CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
-                -ldflags "-s -w -X main.version=${version}" \
-                -o "build/$name/${cmd}${ext}" "./cmd/$cmd"
-            done
-            cp LICENSE README.md "build/$name/"
-            if [ "$os" = windows ]; then
-              (cd build && zip -qr "../dist/$name.zip" "$name")
-            else
-              tar -C build -czf "dist/$name.tar.gz" "$name"
-            fi
+          export KEYHOLDER_VERSION="${TAG#v}"
+          cargo build --release --locked --bins --target "$TARGET"
+      - name: The binary reports the release version
+        if: matrix.test
+        shell: bash
+        run: |
+          set -euo pipefail
+          got="$("target/$TARGET/release/keyholder-mcp" --version)"
+          [ "$got" = "keyholder-mcp ${TAG#v}" ] || { echo "::error::--version says '$got'"; exit 1; }
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="keyholder-mcp_${TAG#v}_${NAME}"
+          ext=""
+          if [[ "$NAME" == windows_* ]]; then ext=".exe"; fi
+          mkdir -p "build/$name" dist
+          for cmd in keyholder-mcp khcall; do
+            cp "target/$TARGET/release/${cmd}${ext}" "build/$name/"
           done
+          cp LICENSE README.md "build/$name/"
+          if [ -n "$ext" ]; then
+            (cd build && 7z a -tzip -bso0 "../dist/$name.zip" "$name")
+          else
+            tar -C build -czf "dist/$name.tar.gz" "$name"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          [ "$(ls dist | wc -l)" -eq 6 ] || { echo "::error::expected 6 archives"; ls dist; exit 1; }
           (cd dist && sha256sum * > SHA256SUMS)
           cat dist/SHA256SUMS
       - name: Release notes from CHANGELOG.md
-        if: steps.v.outputs.skip != 'true'
-        env:
-          TAG: ${{ steps.v.outputs.tag }}
         run: |
           set -euo pipefail
           awk -v v="${TAG#v}" '
@@ -96,10 +160,8 @@ jobs:
           ' CHANGELOG.md > notes.md
           [ -s notes.md ] || { echo "::error::no section for ${TAG#v} in CHANGELOG.md"; exit 1; }
       - name: Publish
-        if: steps.v.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.v.outputs.tag }}
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF_TYPE}" = tag ]; then

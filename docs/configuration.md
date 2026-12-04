@@ -1,21 +1,35 @@
 # Configuration
 
-`keyholder-mcp` has no config file and no flags besides `-version`. Everything comes from environment variables set by the MCP client that starts it.
+`keyholder-mcp` has no config file and no flags besides `-version`. Everything comes from environment variables set by the MCP client that starts it. Two subcommands share the binary: [`exec`](#exec-a-service-with-secrets-in-its-environment) and [`stash`](#keyholder-mcp-stash).
 
 ## Environment variables
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `BAO_ADDR` | `https://127.0.0.1:8200` (OpenBao client default) | Vault address |
+| `BAO_ADDR` | `https://127.0.0.1:8200` | Vault address |
 | `BAO_WRAPPING_TOKEN` | — | Wrapped, single-use token. **Preferred.** Unwrapped once at startup |
 | `BAO_TOKEN` | — | Plain token. Accepted for local testing; prefer the wrapped token |
 | `KEYHOLDER_KV_MOUNT` | `secret` | KV **v2** mount that holds the secrets |
 | `KEYHOLDER_SCOPE` | empty (everything) | Path prefix of the project. References outside it are refused and not listed. Leaving it empty logs a warning |
 | `KEYHOLDER_ALLOW` | empty (nothing) | Commands the agent may run, comma separated, by exact name: `curl,aws,gcloud` |
 | `KEYHOLDER_DYNAMIC` | empty (none) | OpenBao paths of [dynamic secrets](#dynamic-credentials) the agent may use, comma separated, by exact path: `aws/creds/deploy,gcp/roleset/viewer/token` |
-| `KEYHOLDER_TIMEOUT` | `5m` | Maximum time per run ([Go duration](https://pkg.go.dev/time#ParseDuration): `30s`, `2m`) |
+| `KEYHOLDER_TIMEOUT` | `5m` | Maximum time per run, a duration |
+| `KEYHOLDER_TEMP_TTL` | `1h` | How long a value handed over with [`/kh`](#kh-a-secret-handed-over-in-the-chat) is kept, a duration |
 
-TLS and other client settings follow the OpenBao CLI variables read by the official Go client (`BAO_CACERT`, `BAO_CLIENT_CERT`, `BAO_CLIENT_KEY`, `BAO_NAMESPACE`...). `VAULT_*` names are accepted as fallbacks by that client.
+A duration is a number with a unit. The units are `ms`, `s`, `m` and `h`, and they may be combined: `30s`, `2m`, `1h30m`.
+
+The vault client reads these variables of the `bao` CLI, each with its `VAULT_` spelling as a fallback (`VAULT_ADDR`, `VAULT_CACERT`...):
+
+| Variable | Meaning |
+| --- | --- |
+| `BAO_ADDR`, `BAO_WRAPPING_TOKEN`, `BAO_TOKEN` | Address and token, as above |
+| `BAO_NAMESPACE` | Namespace sent with every request |
+| `BAO_CACERT`, `BAO_CAPATH` | A CA certificate file, or a directory of them, in PEM. When set, only that CA is trusted; otherwise the operating system's trust store is used |
+| `BAO_CLIENT_CERT`, `BAO_CLIENT_KEY` | Client certificate and its key, in PEM, for a vault that asks for one |
+| `BAO_SKIP_VERIFY` | `1`, `t` or `true` turns certificate verification off. For local tests only |
+| `BAO_CLIENT_TIMEOUT` | Time limit of each request to the vault, a duration or a number of seconds. Default `60s` |
+
+Other variables of the `bao` CLI (for example `BAO_TLS_SERVER_NAME`, `BAO_MAX_RETRIES`) are not read. A vault on a loopback address is never reached through a proxy from the environment.
 
 At startup the server removes `BAO_WRAPPING_TOKEN`, `BAO_TOKEN` and `VAULT_TOKEN` from its own environment, and every child process gets an environment without `BAO_*`, `VAULT_*` and `KEYHOLDER_*`.
 
@@ -33,7 +47,7 @@ vault://my-project/dev/API_TOKEN
 
 - **path**: the secret path inside the mount (`secret/my-project/dev` → `my-project/dev`).
 - **key**: the field inside that secret.
-- Segments use `A-Z a-z 0-9 _ . -`; empty segments, `.` and `..` are refused.
+- Segments use `A-Z a-z 0-9 _ . @ -`; empty segments, `.` and `..` are refused.
 - The value must be text.
 
 In `keyholder_run`, a reference goes inside a placeholder, `{{vault://path/KEY}}`, anywhere inside an argument, an environment value or a file value. Several placeholders can appear in one string.
@@ -46,6 +60,15 @@ bao://aws/creds/deploy#access_key
 ```
 
 The path is relative to the OpenBao root, not to the KV mount, and must be listed in `KEYHOLDER_DYNAMIC`. Within one run each path is read once, so `#access_key` and `#secret_key` come from the same credential. See [Dynamic credentials](#dynamic-credentials).
+
+A **temporary** reference names a value the user handed over in the chat:
+
+```text
+kh://k7f3a9qd
+     └─ id ─┘
+```
+
+Keyholder makes the id when it keeps the value. The reference belongs to the session that received it: it is not subject to `KEYHOLDER_SCOPE`, no other session can use it, and it expires. See [`/kh`](#kh-a-secret-handed-over-in-the-chat).
 
 ## Tools
 
@@ -66,7 +89,7 @@ Never returns the token or its accessor.
 
 ### `keyholder_list`
 
-No input. Output: `scope`, `entries` (each with `ref` and `version`), `dynamic` (each allowed dynamic path with a `use` hint, for example `credentials: ["aws:aws/creds/deploy"]`; listing never reads it) and a `note` for the agent. It walks the scope (up to 500 entries), reading each secret to learn its field names and discarding the values.
+No input. Output: `scope`, `entries` (each with `ref` and `version`), `dynamic` (each allowed dynamic path with a `use` hint, for example `credentials: ["aws:aws/creds/deploy"]`; listing never reads it), `temporary` (each value the user handed over with [`/kh`](#kh-a-secret-handed-over-in-the-chat) that has not expired, as `{"ref": "kh://<id>", "expires_in_seconds": N}`; names only, never values) and a `note` for the agent. `dynamic` and `temporary` are left out when empty. It walks the scope (up to 500 entries), reading each secret to learn its field names and discarding the values.
 
 ### `keyholder_run`
 
@@ -75,7 +98,7 @@ Input:
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `command` | string | Name of an allowed command. No path, no placeholder |
-| `args` | list of strings | Arguments; may contain `{{vault://...}}` and `{{bao://...}}` |
+| `args` | list of strings | Arguments; may contain `{{vault://...}}`, `{{bao://...}}` and `{{kh://...}}` |
 | `env` | map | Extra variables for the child; values may contain placeholders. Names `BAO_*`, `VAULT_*`, `KEYHOLDER_*` are refused |
 | `files` | map | Variables that receive the **path** of a temporary file holding the value (mode 0600, deleted after the run), for tools that read a credential from a file; `{{file:VAR}}` in `args` or `env` is that path |
 | `credentials` | list of strings | Cloud credentials set the way each CLI expects: `aws:<path>` or `gcp:<path>`. See [Dynamic credentials](#dynamic-credentials) |
@@ -125,10 +148,13 @@ The [example policy](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/po
 | `secret/data/my-project/*` | read | `keyholder_run` (resolve), `keyholder_list` (field names) |
 | `secret/metadata/my-project`, `.../*` | list, read | `keyholder_list` |
 | `auth/token/lookup-self` | read | `keyholder_status` (already in OpenBao's `default` policy) |
+| `cubbyhole/keyholder`, `.../*` | create, update, read, list, delete | Values handed over with [`/kh`](#kh-a-secret-handed-over-in-the-chat) (already in OpenBao's `default` policy) |
 
 For dynamic credentials, add a second policy like [`deploy/policy-cloud.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/policy-cloud.hcl): `read` on each path in `KEYHOLDER_DYNAMIC` and `update` on `sys/leases/revoke`, which Keyholder uses to revoke after the run.
 
 Without `lookup-self`, `keyholder_status` estimates the TTL from the unwrap response and says so in `session_error`.
+
+OpenBao's `default` policy already lets a token use its own cubbyhole. Only a token created with `-no-default-policy` needs the cubbyhole paths of the example policy; without them `/kh` answers that the session token cannot use its cubbyhole.
 
 ## Audit trail
 
@@ -138,7 +164,15 @@ Each `keyholder_run` writes one line to the server's stderr, which MCP clients k
 2026/10/13 22:35:40 audit cmd="curl" refs=[vault://my-project/dev/API_TOKEN] exit=0 dur=8ms status=ok
 ```
 
-It records the command name, the references, the exit code, the duration and the result. Never values, never arguments. OpenBao's own [audit devices](https://openbao.org/docs/audit/) record every read on the vault side.
+It records the command name, the references, the exit code, the duration and the result. Never values, never arguments.
+
+Each value handed over with [`/kh`](#kh-a-secret-handed-over-in-the-chat) writes a line too, with the reference and its lifetime, never the value:
+
+```text
+2026/10/13 22:35:12 audit stash ref=kh://k7f3a9qd ttl=1h
+```
+
+The timestamps are UTC. OpenBao's own [audit devices](https://openbao.org/docs/audit/) record every read on the vault side.
 
 ## khcall
 
@@ -146,10 +180,83 @@ It records the command name, the references, the exit code, the duration and the
 
 ```bash
 khcall [-server keyholder-mcp] -tools
-khcall [-server keyholder-mcp] <tool> ['<json arguments>'] [+wait=<duration>] [<tool> ...]
+khcall [-server keyholder-mcp] <call> ['<json arguments>'] [<call> ...]
 ```
 
-All calls run in one session (one server, one unwrap). `+wait=7s` pauses between calls. Exit status: 0 when every call succeeds, 1 when a tool reports an error, 2 on a usage or protocol error.
+A call is a tool name, `+wait=<duration>` or `+typed=<line>`. All calls run in one session (one server, one unwrap). `+wait=7s` pauses between calls. `+typed=<line>` is the user typing a line in the chat: `khcall` runs the prompt hook (`keyholder-mcp stash --hook`) with that line, exactly as Claude Code does, and prints what the user's screen would show. `+typed=/kh pw-fake-typed-in-the-chat` hands a value over, and `kh://LAST` in the arguments of a later call stands for the reference that line was kept as. Exit status: 0 when every call succeeds, 1 when a tool reports an error, 2 on a usage or protocol error.
+
+## `/kh`: a secret handed over in the chat
+
+Sometimes the agent needs a secret that is not in the vault: a password you were just given, a one-off token. Pasted into the conversation, it goes to the model. `/kh` gives it to Keyholder instead, and the agent gets a reference.
+
+In Claude Code, with the [prompt hook](clients.md#kh-hand-over-a-secret-from-the-chat) installed, type the value after `/kh`:
+
+```text
+/kh pw-fake-typed-in-the-chat
+```
+
+Quotes are optional: one matching pair of `"` or `'` around the value is removed, and the value may contain spaces. The hook, `keyholder-mcp stash --hook`, sees the line before the model does, hands the value to the running Keyholder server of that project and **blocks the prompt**, so the line never reaches the model. Your screen shows:
+
+```text
+Keyholder kept the value in the vault as {{kh://k7f3a9qd}} (expires in 1h). It was not sent to the model. Now tell the agent what to do with it, by that reference.
+```
+
+The spellings `/keyholder:kh ...` and `/mcp__keyholder__kh ...` are held back the same way.
+
+| Point | Behavior |
+| --- | --- |
+| Where the value is kept | The session token's own **cubbyhole** in OpenBao, at `cubbyhole/keyholder/<id>`. A cubbyhole is storage private to one token: no other token, not even root, can read it, and OpenBao destroys it when the token expires or is revoked |
+| For how long | `KEYHOLDER_TEMP_TTL`, default `1h`, and never longer than the session token |
+| How many | At most 50 per session |
+| What the agent sees | `keyholder_list` shows `{"ref": "kh://<id>", "expires_in_seconds": N}` under `temporary`: names only, never values |
+| How the agent uses it | `{{kh://<id>}}` in `keyholder_run`, wherever `{{vault://...}}` works: `args`, `env` and `files`. The output is masked as `[hidden:kh://<id>]`, and the reference appears in `refs_used` and in the audit line |
+| Scope | Not subject to `KEYHOLDER_SCOPE`: the value belongs to the session, not to a project path |
+| `exec` | `keyholder-mcp exec` refuses `kh://`: it is a separate process, another session |
+
+Once the time is up, `keyholder_run` answers `kh://<id>: this temporary value expired; the user must give it again with /kh`.
+
+### `keyholder-mcp stash`
+
+```bash
+keyholder-mcp stash [--hook]
+```
+
+Without the flag, run it in a terminal, in the project directory. It reads the value from stdin, typed without echo on a terminal, hands it to the session and prints the reference:
+
+```text
+$ keyholder-mcp stash
+Value (not shown):
+{{kh://k7f3a9qd}} (expires in 1h)
+```
+
+This is the safest way: the value never touches the chat client. It works with any MCP client. The value is never read from an argument.
+
+With `--hook` it is the prompt hook of the chat client: it reads the hook's JSON from stdin and answers with a block when the prompt is a `/kh` line. Any other prompt passes untouched.
+
+### How the hook and the server find each other
+
+The server listens on a Unix socket in a directory private to your user: `$XDG_RUNTIME_DIR/keyholder-mcp/`, or `kh-<uid>` under the temporary directory, with mode 0700. The socket is named after the project directory and the server's process id. The project directory is `CLAUDE_PROJECT_DIR`, which Claude Code gives to both its hooks and its MCP servers; without that variable it is the directory the process was started in. The peer must be the same OS user. If several Keyholder sessions are open for the same project, each one keeps the value under its own reference. With a client that does not set `CLAUDE_PROJECT_DIR`, run `keyholder-mcp stash` in the directory that client started the server in.
+
+### A `/kh` line is never sent on
+
+The hook fails closed. Once a line is a `/kh` line it is always blocked, even when no session could take the value:
+
+```text
+Keyholder could not keep the value: no Keyholder session is open for this project; start the agent with the keyholder MCP server and a valid token first. Nothing was sent to the model.
+```
+
+No MCP prompt is offered for this, on purpose: tested with Claude Code 2.1, the arguments of an MCP prompt are sent to the model.
+
+### Limits
+
+Verified by testing against Claude Code 2.1.336. The [security model](security.md#a-secret-typed-in-the-chat-kh) says what each one means.
+
+1. **Linux, macOS and WSL only.** The hook and the server talk over a Unix socket. On native Windows the hook still blocks the line and says so; use WSL.
+2. **Claude Code only, for the `/kh` line.** It needs a prompt hook that can block. With other clients, use `keyholder-mcp stash` in a terminal.
+3. **The line is typed into the chat client.** The model does not get it, but the client itself and other prompt hooks installed on the machine receive the same line. If a memory or logging tool with its own `UserPromptSubmit` hook is installed, use `keyholder-mcp stash` in a terminal instead.
+4. **The same limits as every reference.** The executed command receives the value, and masking matches the exact value only.
+
+Recorded in the [handover tutorial](tutorials/handover.md).
 
 ## `{{file:VAR}}`: a credential file as an argument
 
@@ -171,6 +278,6 @@ For a long-running process on the host (an API server, a model server) that need
 keyholder-mcp exec -e UPSTREAM_BEARER='{{vault://my-project/prod/API_KEY}}' -- ./server --port 8080
 ```
 
-`UPSTREAM_BEARER` is whatever variable your service reads. The template is resolved from the vault when the process starts and goes to its environment only. Nothing is written to disk, nothing passes through an argument or a shell, and `BAO_*`, `VAULT_*`, `KEYHOLDER_*` never reach the child. Signals are forwarded; the exit code is the child's; `bao://` leases are revoked when it exits. The same `BAO_ADDR`, `BAO_WRAPPING_TOKEN` (or `BAO_TOKEN`), `KEYHOLDER_SCOPE` and `KEYHOLDER_DYNAMIC` apply.
+`UPSTREAM_BEARER` is whatever variable your service reads. The template is resolved from the vault when the process starts and goes to its environment only. Nothing is written to disk, nothing passes through an argument or a shell, and `BAO_*`, `VAULT_*`, `KEYHOLDER_*` never reach the child. Signals are forwarded; the exit code is the child's; `bao://` leases are revoked when it exits. The same `BAO_ADDR`, `BAO_WRAPPING_TOKEN` (or `BAO_TOKEN`), `KEYHOLDER_SCOPE` and `KEYHOLDER_DYNAMIC` apply. A `kh://` reference is refused: it belongs to the MCP session that received it, and `exec` is another process with another session.
 
 Limits, stated plainly: the value lives in the process's memory and is readable by any process of the same OS user (for example through `/proc`). Passing it on to `docker run -e` puts it in `docker inspect`; run the service natively, or give the container the token file mechanism instead.

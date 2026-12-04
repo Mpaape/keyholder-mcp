@@ -40,11 +40,11 @@ $ BAO_CACERT= BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_status
   "scope": "my-project",
   "sealed": false,
   "server_version": "",
-  "session_error": "unwrap token: cannot reach the vault at https://127.0.0.1:18200: tls: failed to verify certificate: x509: certificate signed by unknown authority; set BAO_CACERT to the CA certificate that signed the vault's certificate",
+  "session_error": "unwrap token: cannot reach the vault at https://127.0.0.1:18200: its certificate is not trusted; set BAO_CACERT to the CA certificate that signed the vault's certificate",
   "token_policies": null,
   "token_renewable": false,
   "token_ttl_seconds": 0
 }
 --- stderr
-<timestamp> session not opened: unwrap token: cannot reach the vault at https://127.0.0.1:18200: tls: failed to verify certificate: x509: certificate signed by unknown authority; set BAO_CACERT to the CA certificate that signed the vault's certificate
+<timestamp> session not opened: unwrap token: cannot reach the vault at https://127.0.0.1:18200: its certificate is not trusted; set BAO_CACERT to the CA certificate that signed the vault's certificate
 exit_code=0

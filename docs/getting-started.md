@@ -6,13 +6,13 @@ This page takes you from zero to an agent calling an API with a credential it ne
 
 | Tool | Version | Why |
 | --- | --- | --- |
-| [Go](https://go.dev/dl/) | 1.25 or later | Build `keyholder-mcp` (not needed with a release binary) |
+| [Rust](https://rustup.rs), through rustup, and a C compiler | toolchain pinned in `rust-toolchain.toml` | Build `keyholder-mcp` (not needed with a release binary) |
 | [OpenBao](https://openbao.org/docs/install/) (`bao`) | 2.7.x tested | The vault |
 | An MCP client | Claude Code, Cursor, Codex... | The agent |
 
 ## 2. Install
 
-**Release binary.** Download the archive for your system from [Releases](https://github.com/Mpaape/keyholder-mcp/releases) (Linux, macOS and Windows, amd64 and arm64). Each holds `keyholder-mcp` and `khcall`. Check it before extracting:
+**Release binary.** Download the archive for your system from [Releases](https://github.com/Mpaape/keyholder-mcp/releases) (Linux, macOS and Windows, amd64 and arm64). Each holds `keyholder-mcp` and `khcall`. The Linux binaries need glibc 2.35 or later (Ubuntu 22.04+, Debian 12+). Check it before extracting:
 
 ```bash
 sha256sum --check --ignore-missing SHA256SUMS
@@ -23,11 +23,12 @@ sha256sum --check --ignore-missing SHA256SUMS
 ```bash
 git clone https://github.com/Mpaape/keyholder-mcp.git
 cd keyholder-mcp
-go test ./...
-go build -o keyholder-mcp ./cmd/keyholder-mcp     # Windows: -o keyholder-mcp.exe
-go build -o khcall ./cmd/khcall                   # optional debugging client
-./keyholder-mcp -version
+cargo test --workspace --locked
+cargo build --release --locked --bins
+./target/release/keyholder-mcp -version
 ```
+
+rustup installs the pinned toolchain on the first `cargo` call. The build needs a C compiler too, because the TLS library (`aws-lc`) is compiled from source. The result is `target/release/keyholder-mcp` and `target/release/khcall`, the optional debugging client (`.exe` on Windows).
 
 Put both binaries somewhere on your `PATH`.
 
@@ -77,6 +78,10 @@ Add `keyholder-mcp` to your MCP client with these variables. Exact steps for Cla
 > List the credentials you have, then call https://api.example.com/health with the API token.
 
 The agent calls `keyholder_list`, sees `vault://my-project/dev/API_TOKEN`, and calls `keyholder_run` with `{{vault://my-project/dev/API_TOKEN}}` in a header. The response it reads has the value masked.
+
+## 8. Give the agent a secret that is not in the vault
+
+Do not paste it into the conversation. In Claude Code, with the [prompt hook](clients.md#kh-hand-over-a-secret-from-the-chat) installed, type `/kh pw-fake-typed-in-the-chat`: Keyholder keeps the value in the vault, blocks the line before the model receives it, and shows you a `{{kh://<id>}}` reference to give the agent. With any other client, or to keep the value out of the chat client altogether, run `keyholder-mcp stash` in a terminal. How it works and its limits: [Configuration](configuration.md#kh-a-secret-handed-over-in-the-chat).
 
 ## Check without an agent
 

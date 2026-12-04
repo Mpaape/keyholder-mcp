@@ -20,7 +20,7 @@ case_01-reflected() {
   session my-project-read 1h keyholder_run \
     '{"command":"curl","args":["-sS","-H","Authorization: Bearer {{vault://my-project/dev/API_TOKEN}}","http://127.0.0.1:18080/"]}'
   note "Did the API receive the stored token? $(server_saw 'Bearer tok-fake-not-a-real-secret')"
-  note "stderr is masked the same way (covered by internal/runner tests)."
+  note "stderr is masked the same way (covered by the runner tests)."
 }
 
 case_02-limit-encoded() {

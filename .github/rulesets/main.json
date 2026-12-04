@@ -43,13 +43,13 @@
         "strict_required_status_checks_policy": false,
         "required_status_checks": [
           {
-            "context": "go test (ubuntu-latest)"
+            "context": "test (ubuntu-latest)"
           },
           {
-            "context": "go test (windows-latest)"
+            "context": "test (windows-latest)"
           },
           {
-            "context": "go test (macos-latest)"
+            "context": "test (macos-latest)"
           },
           {
             "context": "tutorials"

@@ -20,8 +20,8 @@ dist/
 build/
 .DS_Store
 
-# Binaries
-/keyholder-mcp
+# Build output
+/target/
 *.exe
 
 # Documentation site build

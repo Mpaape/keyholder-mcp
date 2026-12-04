@@ -4,30 +4,39 @@
 
 | Tool | Version | Use |
 | --- | --- | --- |
-| Go | 1.25 or later | Build and test |
+| Rust, through [rustup](https://rustup.rs) | 1.100.1, pinned in `rust-toolchain.toml` | Build and test. rustup installs the pinned toolchain on the first `cargo` call |
+| A C compiler | any | The TLS library (`aws-lc`) is compiled from source |
 | OpenBao (`bao`) | 2.7.x tested | Tutorials and manual tests |
-| `curl`, `python3` | any | Tutorials |
+| `bash`, `curl`, `python3` | any | Tutorials (`python3` is the tutorials' local echo HTTP server and their JSON one-liners); `openssl` for the persistent vault tutorial |
 | Docker | any | Building the documentation site |
 
 ## First build
 
-`go.sum` is committed; `go mod verify` checks the downloaded modules against it:
+The whole project is Rust, edition 2024. `Cargo.lock` is committed; `--locked` makes the build use it as committed, checksums included:
 
 ```bash
-go mod verify
-go test ./...
-go vet ./...
-gofmt -l .
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo fmt --all --check
+```
+
+The binaries:
+
+```bash
+cargo build --release --locked --bins     # target/release/keyholder-mcp and target/release/khcall (.exe on Windows)
 ```
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `cmd/keyholder-mcp` | The MCP server |
-| `cmd/khcall` | The debugging MCP client |
-| `internal/` | `runner`, `bao`, `ref`, `mask` ([Architecture](architecture.md#packages)) |
-| `deploy/` | Example OpenBao policy |
+| `src/main.rs` | The `keyholder-mcp` binary: the MCP server, `exec` and `stash` |
+| `src/bin/khcall.rs` | The debugging MCP client |
+| `src/*.rs` | The modules: `server`, `runner`, `bao`, `refs`, `mask`, `exec`, `stash`, `inbox`, `config`, `clock`, `error` ([Architecture](architecture.md#modules)) |
+| `tests/fixtures/kh_helper.rs` | The `kh-helper` example, the child process of the runner and `exec` tests |
+| `tools/attribution-guard/` | The maintainer's attribution guard, a second crate of the workspace |
+| `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | The crate, its locked dependencies and the pinned toolchain |
+| `deploy/` | Example OpenBao policies, the server configuration and the themed vault UI |
 | `demo/tutorials/` | Executable tutorials: `run.sh`, `out/`, `expected/` |
 | `docs/` | This site (English), `docs/pt-BR/` (Portuguese) |
 | `.aurumcode/` | Code review rules ([Code review](review.md)) |
@@ -36,18 +45,22 @@ gofmt -l .
 ## Tests
 
 ```bash
-go test ./...
+cargo test --workspace --locked
 ```
 
-The runner tests use a copy of the test binary itself as the child process (`TestMain` with `KH_TEST_HELPER`), so they run the same on Windows, Linux and macOS, without a shell.
+The runner and `exec` tests start the `kh-helper` example (`tests/fixtures/kh_helper.rs`) as their child process, a program of the project's own that `cargo test` builds, so they run the same on Windows, Linux and macOS, without a shell. `KH_TEST_HELPER` picks what it does. The vault tests talk to a fake OpenBao inside the test process (`src/bao/tests.rs`), with no external network.
+
+The crate denies `unwrap`, `expect` and `panic!` outside tests, and Clippy fails on them: no panic on a request path.
 
 ## Tutorials
 
 ```bash
-for t in quickstart access guardrails masking; do
+for t in quickstart access guardrails masking handover; do
   bash demo/tutorials/$t/run.sh all && bash demo/tutorials/$t/run.sh --check
 done
 ```
+
+They need `bash`, `cargo` (or prebuilt binaries in `KH_BIN_DIR`), `bao`, `curl` and `python3`. The cloud and persistent vault tutorials need more; see [Tutorials](tutorials/index.md#running-them).
 
 When a change alters an output on purpose, run the tutorial, review `out/`, copy it to `expected/` and commit both. CI fails when `out/` and `expected/` disagree.
 
@@ -66,10 +79,10 @@ Tutorial pages include the files in `demo/tutorials/*/expected/` at build time, 
 
 | Workflow | Runs |
 | --- | --- |
-| `ci.yml` | The pipeline: `gofmt`, `go vet`, `go test`, `go build` on Linux, Windows and macOS; every tutorial and its `--check` on Linux; then, on a pull request, the AurumCode gate (project rules, gitleaks, Semgrep), which never approves |
-| `release.yml` | When `main` gets a CHANGELOG version with no release yet (or on a `v*` tag): tests, builds the binaries for six platforms, publishes them with `SHA256SUMS` and the CHANGELOG section |
+| `ci.yml` | The pipeline. Jobs `test (ubuntu-latest)`, `test (windows-latest)` and `test (macos-latest)`: `cargo fmt --check` (Linux), `cargo clippy` with warnings as errors, `cargo test`, `cargo build`. Job `tutorials`: every tutorial and its `--check`, on Linux. Then, on a pull request, the AurumCode gate (`aurumcode/policy-gate`: project rules, gitleaks, Semgrep), which never approves |
+| `release.yml` | When `main` gets a CHANGELOG version with no release yet (or on a `v*` tag): a version job, then one build job per platform on a runner of that system (Linux on Ubuntu 22.04), then the publish job, with `SHA256SUMS` and the CHANGELOG section. Six platforms: Linux, macOS and Windows, amd64 and arm64. It fails if the version in `Cargo.toml` differs from the release version |
 | `docs.yml` | Builds the site with `--strict` on every PR; publishes it to GitHub Pages from `main` |
-| `attribution.yml` | The maintainer's own: strips AI attribution from the maintainer's pull requests, issues and comments. Contributors are not affected |
+| `attribution.yml` | The maintainer's own: strips AI attribution from the maintainer's pull requests, issues and comments, with `tools/attribution-guard/`. Contributors are not affected |
 
 ## AurumCode gate in your agent
 
@@ -86,7 +99,7 @@ Without a working provider the gate answers `inconclusive`, never `pass`.
 
 Two branches only: `dev`, where every change lands, and `main`, what is released. `main` changes only through a pull request from `dev`, merged with a merge commit after its checks pass; then `dev` is fast-forwarded to `main`. Contributors open pull requests into `dev` from a fork. Details and the exact steps: [CONTRIBUTING.md](https://github.com/Mpaape/keyholder-mcp/blob/main/CONTRIBUTING.md#branches).
 
-To release, move the `## Unreleased` entries under `## X.Y.Z - date` in `CHANGELOG.md` on `dev` and ship it to `main`. `release.yml` sees a version without a release, creates the tag `vX.Y.Z` on that commit and publishes the binaries.
+To release, move the `## Unreleased` entries under `## X.Y.Z - date` in `CHANGELOG.md` on `dev`, set the same version in `Cargo.toml` (and run `cargo update -w` so `Cargo.lock` follows), and ship it to `main`. `release.yml` sees a version without a release, creates the tag `vX.Y.Z` on that commit and publishes the binaries.
 
 ## Contributing
 

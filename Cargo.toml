@@ -1,0 +1,42 @@
+[package]
+name = "keyholder-mcp"
+version = "0.5.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Let AI agents use your credentials without ever seeing them. An MCP server over OpenBao."
+license = "MIT"
+repository = "https://github.com/Mpaape/keyholder-mcp"
+readme = "README.md"
+default-run = "keyholder-mcp"
+
+[workspace]
+members = ["tools/attribution-guard"]
+
+[dependencies]
+# The official MCP SDK; stdio only, no HTTP transport, no macros.
+rmcp = { version = "3.12", default-features = false, features = ["server", "client", "transport-io", "transport-child-process"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "signal", "time", "io-util", "io-std", "sync", "net"] }
+# rustls, verifying against the operating system's trust store unless
+# BAO_CACERT names the vault's own CA.
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+tempfile = "3"
+getrandom = "0.3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+rcgen = "0.14"
+tokio-rustls = "0.26"
+
+# The child process of the runner and exec tests, the same on every system.
+[[example]]
+name = "kh-helper"
+path = "tests/fixtures/kh_helper.rs"
+
+[profile.release]
+strip = true
+lto = "thin"

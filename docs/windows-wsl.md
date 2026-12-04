@@ -1,6 +1,6 @@
 # Windows and WSL
 
-`keyholder-mcp` is a single Go binary for Windows, Linux and macOS, and CI runs the tests on all three. The question on Windows is where OpenBao runs and how the agent's side reaches it.
+`keyholder-mcp` is a single binary for Windows, Linux and macOS, and CI runs the tests on all three. The question on Windows is where OpenBao runs and how the agent's side reaches it.
 
 ## Recommended topology
 
@@ -26,11 +26,17 @@ fsutil behavior query encryptpagingfile
 
 `bao server -dev` is for trying things out: data in memory, `127.0.0.1:8200`, no TLS, lost on restart ([OpenBao docs](https://openbao.org/docs/concepts/dev-server/)). Real use needs persistent storage, TLS and an unseal policy; the server starts **sealed** after every restart ([seal concepts](https://openbao.org/docs/concepts/seal/)). [Persistent vault](server.md) sets it up.
 
+## `/kh` needs WSL
+
+Handing over a secret from the chat ([`/kh`](configuration.md#kh-a-secret-handed-over-in-the-chat)) uses a Unix socket between the prompt hook and the server, so it works on Linux, macOS and WSL only. On native Windows the hook still blocks a `/kh` line, so it never reaches the model, and says that the value could not be kept. To use `/kh` on a Windows machine, run Claude Code and `keyholder-mcp` inside WSL.
+
 ## Building on Windows
 
+With Rust installed through [rustup](https://rustup.rs) and a C compiler:
+
 ```powershell
-go test ./...
-go build -o keyholder-mcp.exe ./cmd/keyholder-mcp
+cargo test --workspace --locked
+cargo build --release --locked --bins     # target\release\keyholder-mcp.exe and khcall.exe
 ```
 
-The runner tests use a copy of the test binary as the child process, so they run on Windows without a shell.
+The runner tests start the `kh-helper` example, a program of the project's own, as the child process, so they run on Windows without a shell.

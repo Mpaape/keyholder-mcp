@@ -11,7 +11,7 @@ Conferido em 2026-10-14 no README de cada projeto. "Não documentado" quer dizer
 | Mantido por | [Mpaape](https://github.com/Mpaape/keyholder-mcp) | [Cloud Temple](https://github.com/Cloud-Temple/mcp-vault) | [Knuckles Team](https://github.com/Knuckles-Team/openbao-mcp) | [HashiCorp](https://github.com/hashicorp/vault-mcp-server) |
 | Cofre | OpenBao | OpenBao, embutido | OpenBao | HashiCorp Vault |
 | Licença | MIT | Apache-2.0 | MIT | MPL-2.0 |
-| Linguagem | Go | Python | Python | Go |
+| Linguagem | Rust | Python | Python | Go |
 | O modelo recebe valores | <span class="kh-yes">Nunca: nenhuma tool lê um valor</span> | <span class="kh-no">Sim</span> (1) | <span class="kh-no">Tem `openbao_read_secret`</span> (2) | <span class="kh-no">Sim</span> (3) |
 | Valor injetado quando o comando roda | <span class="kh-yes">Sim</span> | <span class="kh-unk">Não documentado</span> | <span class="kh-unk">Não documentado</span> | <span class="kh-unk">Não documentado</span> |
 | Saída mascarada | <span class="kh-yes">Sim, todo valor resolvido</span> | <span class="kh-unk">Não documentado</span> | <span class="kh-unk">Não documentado</span> | <span class="kh-unk">Não documentado</span> |

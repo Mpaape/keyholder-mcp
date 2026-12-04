@@ -6,7 +6,8 @@ name: No AI attribution
 # alone. Patterns: scripts/attribution/patterns.txt.
 #
 # pull_request_target runs the base branch's copy of this workflow and of
-# guard.py; the pull request's code is never checked out or run.
+# the guard (tools/attribution-guard); the pull request's code is never
+# checked out, built or run.
 
 on:
   pull_request_target:
@@ -39,7 +40,13 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install
+      # Built before the token is in the environment: only the guard itself
+      # runs with it.
+      - name: Build the guard
+        run: cargo build --locked --quiet -p attribution-guard
       - name: Clean bodies and check commits
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/attribution/guard.py
+        run: target/debug/attribution-guard

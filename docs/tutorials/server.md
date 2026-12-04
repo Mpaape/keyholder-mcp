@@ -11,7 +11,7 @@ Every command and output below comes from a real run, recorded in `demo/tutorial
 ## Run it
 
 ```bash
-bash demo/tutorials/server/run.sh all       # needs bao, openssl, python3, curl and go
+bash demo/tutorials/server/run.sh all       # needs bao, openssl, python3, curl and cargo
 bash demo/tutorials/server/run.sh --check
 ```
 

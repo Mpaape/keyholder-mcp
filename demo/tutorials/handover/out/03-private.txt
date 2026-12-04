@@ -1,0 +1,45 @@
+# The value belongs to the session that received it: another session cannot list or use it
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall '+typed=/kh pw-fake-typed-in-the-chat' keyholder_list
+### typed in the chat
+Keyholder kept the value in the vault as {{kh://<id>}} (expires in 1h). It was not sent to the model. Now tell the agent what to do with it, by that reference.
+### keyholder_list
+{
+  "entries": [
+    {
+      "ref": "vault://my-project/dev/API_TOKEN",
+      "version": 1
+    }
+  ],
+  "note": "Use {{vault://path/KEY}} in the args, env or files of keyholder_run. Temporary values were handed over by the user in the chat; use them as {{kh://id}} before they expire.",
+  "scope": "my-project",
+  "temporary": [
+    {
+      "expires_in_seconds": <seconds>,
+      "ref": "kh://<id>"
+    }
+  ]
+}
+--- stderr
+<timestamp> audit stash ref=kh://<id> ttl=1h
+exit_code=0
+
+A second session, with its own token, tries the reference of the first:
+
+$ BAO_WRAPPING_TOKEN=<another wrapped token> khcall keyholder_list keyholder_run '{"command":"curl","args":["-sS","-H","X-Pass: {{kh://<id>}}","http://127.0.0.1:18080/"]}'
+### keyholder_list
+{
+  "entries": [
+    {
+      "ref": "vault://my-project/dev/API_TOKEN",
+      "version": 1
+    }
+  ],
+  "note": "Use {{vault://path/KEY}} in the args, env or files of keyholder_run.",
+  "scope": "my-project"
+}
+### keyholder_run
+error: kh://<id>: reference not found
+--- stderr
+<timestamp> audit cmd="curl" refs=[] exit=0 dur=<duration> status=error: kh://<id>: reference not found
+exit_code=1

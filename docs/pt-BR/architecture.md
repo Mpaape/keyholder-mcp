@@ -25,7 +25,7 @@ flowchart TB
 | Componente | Origem | Papel |
 | --- | --- | --- |
 | OpenBao | existente ([openbao.org](https://openbao.org)) | Segredos, tokens com TTL, leases, políticas, TOTP, interface web, auditoria |
-| `keyholder-mcp` | este projeto | Tools MCP, late binding, mascaramento, lista de comandos, escopo |
+| `keyholder-mcp` | este projeto | Tools MCP, late binding, mascaramento, lista de comandos, escopo; `exec` para um serviço no host; `stash` para um valor digitado pelo usuário |
 | `khcall` | este projeto | Cliente de depuração e motor dos tutoriais |
 
 ## Fluxo de acesso
@@ -49,25 +49,69 @@ sequenceDiagram
     Note over KH,Bao: Fim do TTL: leituras dão 403,<br/>as tools pedem renovação fora do chat
 ```
 
-## Pacotes
+## Um segredo entregue no chat
+
+Quando o usuário digita `/kh <valor>` no Claude Code, o valor dá a volta no modelo, não passa por ele. Detalhes: [Configuração](configuration.md#kh-um-segredo-entregue-no-chat); limites: [Modelo de segurança](security.md#um-segredo-digitado-no-chat-kh).
+
+```mermaid
+sequenceDiagram
+    actor Voce as Você
+    participant Chat as Claude Code
+    participant Hook as stash --hook
+    participant KH as keyholder-mcp
+    participant Bao as OpenBao
+    participant Modelo
+    Voce->>Chat: /kh valor
+    Chat->>Hook: UserPromptSubmit, a linha digitada
+    Hook->>KH: o valor, por um socket Unix
+    KH->>Bao: grava no cubbyhole do token
+    KH-->>Hook: kh://id
+    Hook-->>Chat: bloqueia o prompt
+    Chat-->>Voce: guardado como kh://id, não enviado ao modelo
+    Note over Chat,Modelo: a linha bloqueada nunca chega ao modelo
+    Voce->>Chat: use kh://id para entrar
+    Chat->>Modelo: esse prompt, só com a referência
+    Modelo->>KH: keyholder_run {{kh://id}}
+    KH->>Bao: lê o cubbyhole
+    KH->>KH: executa o comando, mascara a saída
+    KH-->>Modelo: saída mascarada
+```
+
+O hook e o servidor são dois processos do mesmo binário. Eles se encontram por um socket Unix num diretório privado do usuário, com o nome derivado do diretório do projeto, que o Claude Code informa tanto aos hooks quanto aos servidores MCP.
+
+## Módulos
+
+Um crate Rust. O `src/main.rs` é o binário `keyholder-mcp` (o servidor, o `exec` e o `stash`) e o `src/bin/khcall.rs` é o cliente de depuração.
 
 | Caminho | Responsabilidade | Depende de |
 | --- | --- | --- |
-| `cmd/keyholder-mcp` | Lê a configuração, abre a sessão, registra as tools MCP | tudo abaixo, MCP Go SDK |
-| `cmd/khcall` | Cliente MCP mínimo | MCP Go SDK |
-| `internal/runner` | Lista de comandos, expansão dos placeholders, exec sem shell, filtro de ambiente, limites | `ref`, `mask` |
-| `internal/bao` | Cliente OpenBao: desembrulho, leitura no KV v2, listagem, status, erros limpos | `ref`, cliente OpenBao |
-| `internal/ref` | Interpretação de `vault://caminho/CHAVE` e `{{vault://...}}`, checagem de escopo | biblioteca padrão |
-| `internal/mask` | Troca valores conhecidos por `[hidden:<ref>]` | biblioteca padrão |
+| `src/main.rs` | Escolhe entre o servidor, o `exec` e o `stash`; lê a configuração; remove as variáveis de token do próprio ambiente | tudo abaixo |
+| `src/server.rs` | Abre a sessão, serve as três tools MCP, escreve a linha de auditoria, liga o runner ao cofre | `runner`, `bao`, `inbox`, `config`, `rmcp` |
+| `src/runner.rs` | Lista de comandos, expansão dos placeholders, exec sem shell, filtro de ambiente, limites | `refs`, `mask` |
+| `src/bao.rs` | Cliente OpenBao: desembrulho, leitura no KV v2, listagem, status, leituras dinâmicas e revogação de leases, os valores temporários da sessão, erros limpos | `refs`, `reqwest` |
+| `src/refs.rs` | Interpretação de `vault://caminho/CHAVE`, `bao://caminho#campo`, `kh://id` e `{{...}}`, checagem de escopo | `regex` |
+| `src/mask.rs` | Troca valores conhecidos por `[hidden:<ref>]` | biblioteca padrão |
+| `src/exec.rs` | `keyholder-mcp exec`: um serviço com os segredos no ambiente | `bao`, `refs`, `runner` (filtro de ambiente) |
+| `src/stash.rs` | `keyholder-mcp stash`: reconhece uma linha `/kh`, responde ao hook de prompt com um bloqueio, lê um valor digitado num terminal | `inbox` |
+| `src/inbox.rs` | O socket Unix entre o `stash` e o servidor: diretório privado, checagem de mesmo usuário, entra um valor, sai uma referência | `bao` |
+| `src/config.rs` | As variáveis `KEYHOLDER_*` | `refs`, `runner` |
+| `src/clock.rs` | Datas, durações e a linha de log no stderr | biblioteca padrão |
+| `src/error.rs` | Um tipo de erro com categoria; a mensagem nunca leva um valor | biblioteca padrão |
+| `src/bin/khcall.rs` | Cliente MCP mínimo | `rmcp` |
 
-`internal/runner`, `internal/ref` e `internal/mask` nunca importam o OpenBao nem o MCP. O runner recebe uma função `runner.Resolver`, e só o `cmd/keyholder-mcp` liga `bao.Store.Resolve` a ela. Um novo backend (outro cofre, credenciais dinâmicas de nuvem) é um novo resolver, não uma mudança no runner. A revisão de código cobra essa direção (`solid#solid-d`, veja [Revisão de código](review.md)).
+`runner`, `refs` e `mask` nunca usam `bao`, `reqwest` nem o SDK do MCP. O runner só conhece uma sessão pelo trait `runner::Session`; `server`, `exec` e `main` fazem a ligação, e só o `server` entrega ao runner a sessão do cofre. Um novo backend (outro cofre, credenciais dinâmicas de nuvem) é uma nova `Session`, não uma mudança no runner. A revisão de código cobra essa direção (`solid#solid-d`, veja [Revisão de código](review.md)).
+
+O crate proíbe `unwrap`, `expect` e `panic!` fora dos testes, então nenhum caminho de requisição pode dar panic.
+
+Outros códigos no repositório: `tests/fixtures/kh_helper.rs`, o exemplo `kh-helper` que os testes do runner e do `exec` iniciam como processo filho, e `tools/attribution-guard/`, o guard de atribuição do mantenedor.
 
 ## Stack
 
 | Camada | Escolha | Por quê |
 | --- | --- | --- |
-| Linguagem | Go 1.25 | Um binário estático por sistema; o próprio OpenBao é Go |
-| MCP | [`modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk) v1.8.0 | SDK oficial, transporte stdio |
-| Cliente do cofre | [`openbao/openbao/api/v2`](https://pkg.go.dev/github.com/openbao/openbao/api/v2) v2.7.1 | Cliente oficial: desembrulho, KV v2, consulta ao token |
-| Execução | `os/exec` | Lista de argumentos, sem shell |
+| Linguagem | Rust, edição 2024; toolchain fixada no `rust-toolchain.toml` | Um binário por sistema, sem runtime, sem coletor de lixo; segurança de memória sem ele |
+| MCP | [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) 3.12 | O SDK oficial em Rust, transporte stdio |
+| Cliente do cofre | A API HTTP do OpenBao, chamada direto com `reqwest` 0.13 sobre `rustls` | Não existe cliente oficial do OpenBao para Rust. As chamadas são poucas: `sys/wrapping/unwrap`, `sys/health`, `sys/seal-status`, `data` e `metadata` do KV v2, `auth/token/lookup-self`, as leituras dos caminhos dinâmicos, `sys/leases/revoke` e `cubbyhole/keyholder/*` |
+| Runtime assíncrono | `tokio` | Processos filhos, tempos limite, sinais, o socket Unix |
+| Execução | `tokio::process::Command` | Lista de argumentos, sem shell |
 | Cofre | OpenBao, KV v2 | Código aberto (MPL-2.0), Linux Foundation |

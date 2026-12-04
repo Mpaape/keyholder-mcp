@@ -21,34 +21,40 @@ concurrency:
 
 jobs:
   test:
-    name: go test (${{ matrix.os }})
+    name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # rust-toolchain.toml pins the toolchain; rustup installs exactly that.
+      - name: Toolchain
+        run: rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          go-version-file: go.mod
-      - name: go mod verify
-        run: go mod verify
-      - name: gofmt
-        if: runner.os != 'Windows'
-        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
-      - name: go vet
-        run: go vet ./...
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: cargo fmt
+        if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+      # --locked: the build uses Cargo.lock as committed, checksums included.
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Failures become job annotations, visible on the PR without the log.
-      - name: go test
+      - name: cargo test
         shell: bash
         run: |
           set -o pipefail
-          if go test ./... 2>&1 | tee test.log; then exit 0; fi
-          grep -E '^(--- FAIL|FAIL|panic:)|(_test|testing)\.go:[0-9]+:' test.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
+          if cargo test --workspace --locked 2>&1 | tee test.log; then exit 0; fi
+          grep -E "^(test .* FAILED|error(\[E[0-9]+\])?:|thread '.*' .*panicked)" test.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
           exit 1
-      - name: go build
-        run: go build -o keyholder-mcp-bin ./cmd/keyholder-mcp
+      - name: cargo build
+        run: cargo build --locked --bins
 
   # Runs every executable tutorial against a real OpenBao dev server and
   # fails when an output drifts from the recorded expected/ files.
@@ -62,10 +68,16 @@ jobs:
       AWS_PLUGIN_SHA256: 23292ee38d49468423910e3646346c4ead3184abf757eee5e93f48704c93680a
       MOTO_VERSION: 5.2.4
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Toolchain
+        run: rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          go-version-file: go.mod
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - name: Install OpenBao (checksum verified)
         run: |
           f="openbao_${BAO_VERSION}_linux_amd64.tar.gz"
@@ -89,14 +101,12 @@ jobs:
           gcloud --version | head -1
       - name: Build binaries
         run: |
-          mkdir -p "$RUNNER_TEMP/bin"
-          go build -o "$RUNNER_TEMP/bin/keyholder-mcp" ./cmd/keyholder-mcp
-          go build -o "$RUNNER_TEMP/bin/khcall" ./cmd/khcall
-          echo "KH_BIN_DIR=$RUNNER_TEMP/bin" >> "$GITHUB_ENV"
+          cargo build --locked --bins
+          echo "KH_BIN_DIR=$PWD/target/debug" >> "$GITHUB_ENV"
       - name: Run tutorials and compare with expected/
         run: |
           bao version
-          for t in quickstart access guardrails masking cloud server; do
+          for t in quickstart access guardrails masking handover cloud server; do
             echo "::group::$t"
             bash "demo/tutorials/$t/run.sh" all
             bash "demo/tutorials/$t/run.sh" --check
@@ -135,7 +145,8 @@ jobs:
           exit 1
 
   # The AurumCode gate: project rules (.aurumcode/, read from the base
-  # branch), the deterministic security pass, gitleaks, Semgrep and go vet.
+  # branch), the deterministic security pass, gitleaks and Semgrep. Clippy
+  # already ran in the test job, with warnings as errors.
   aurumcode:
     name: AurumCode gate
     needs: [test, tutorials, provider]

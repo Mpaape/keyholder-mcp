@@ -1,0 +1,380 @@
+//! References and their `{{...}}` placeholders.
+//!
+//! A `vault://` reference points at one field of a stored secret in the KV:
+//!
+//! ```text
+//! vault://my-project/dev/API_TOKEN
+//!         └──── path ───┘ └─ key ─┘
+//! ```
+//!
+//! A `bao://` reference points at one field of a dynamic secret: an OpenBao
+//! path read when the command runs, such as AWS credentials:
+//!
+//! ```text
+//! bao://aws/creds/deploy#access_key
+//!       └─── path ────┘ └── key ─┘
+//! ```
+//!
+//! A `kh://` reference points at a temporary value the user handed over in
+//! the chat (`/kh`), kept in the session's own corner of the vault:
+//!
+//! ```text
+//! kh://k7f3a9qd
+//!      └─ id ─┘
+//! ```
+//!
+//! `path` is relative to the KV mount for `vault://` and to the OpenBao root
+//! for `bao://`; `key` is the field in the response.
+
+use std::fmt;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use crate::error::{Error, Kind, Result};
+
+/// Stored secret in the KV mount.
+pub const SCHEME: &str = "vault://";
+/// Dynamic secret, read at execution time.
+pub const DYNAMIC_SCHEME: &str = "bao://";
+/// Temporary value of this session.
+pub const TEMP_SCHEME: &str = "kh://";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RefKind {
+    Stored,
+    Dynamic,
+    Temporary,
+}
+
+/// Identifies one field of a secret.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Ref {
+    /// Secret path, for example `my-project/dev` or `aws/creds/deploy`; the
+    /// id for a temporary value.
+    pub path: String,
+    /// Field, for example `API_TOKEN` or `access_key`; empty for a temporary
+    /// value.
+    pub key: String,
+    pub kind: RefKind,
+}
+
+impl Ref {
+    pub fn stored(path: impl Into<String>, key: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            key: key.into(),
+            kind: RefKind::Stored,
+        }
+    }
+
+    pub fn dynamic(path: impl Into<String>, key: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            key: key.into(),
+            kind: RefKind::Dynamic,
+        }
+    }
+
+    pub fn temporary(id: impl Into<String>) -> Self {
+        Self {
+            path: id.into(),
+            key: String::new(),
+            kind: RefKind::Temporary,
+        }
+    }
+
+    pub fn is_dynamic(&self) -> bool {
+        self.kind == RefKind::Dynamic
+    }
+
+    pub fn is_temporary(&self) -> bool {
+        self.kind == RefKind::Temporary
+    }
+
+    /// Whether a `vault://` reference is inside the scope (a path prefix). An
+    /// empty scope accepts everything. Dynamic references are checked against
+    /// their own allow list, and temporary ones belong to the session.
+    pub fn in_scope(&self, scope: &str) -> bool {
+        let scope = scope.trim_matches('/');
+        if scope.is_empty() || self.path == scope {
+            return true;
+        }
+        self.path
+            .strip_prefix(scope)
+            .is_some_and(|rest| rest.starts_with('/'))
+    }
+}
+
+/// The canonical form: `vault://path/key`, `bao://path#key` or `kh://id`.
+impl fmt::Display for Ref {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.kind {
+            RefKind::Stored => write!(f, "{SCHEME}{}/{}", self.path, self.key),
+            RefKind::Dynamic => write!(f, "{DYNAMIC_SCHEME}{}#{}", self.path, self.key),
+            RefKind::Temporary => write!(f, "{TEMP_SCHEME}{}", self.path),
+        }
+    }
+}
+
+// "@" is allowed because OpenBao role names may contain it.
+static SEGMENT_RE: LazyLock<Regex> = LazyLock::new(|| crate::pattern(r"^[A-Za-z0-9_.@-]+$"));
+
+fn valid_segment(s: &str) -> bool {
+    s != "." && s != ".." && SEGMENT_RE.is_match(s)
+}
+
+fn invalid(msg: String) -> Error {
+    Error::new(Kind::Invalid, format!("invalid reference: {msg}"))
+}
+
+/// Parses `vault://a/b/KEY`, `bao://a/b#field` or `kh://id`. It requires a
+/// path and a key, and rejects empty segments, "." and "..".
+pub fn parse(s: &str) -> Result<Ref> {
+    if let Some(rest) = s.strip_prefix(DYNAMIC_SCHEME) {
+        let Some((path, key)) = rest.split_once('#') else {
+            return Err(invalid(format!("{s:?} needs #field after the path")));
+        };
+        if valid_path(path).is_err() || valid_key(key).is_err() {
+            return Err(invalid(format!("{s:?}")));
+        }
+        return Ok(Ref::dynamic(path, key));
+    }
+    if let Some(id) = s.strip_prefix(TEMP_SCHEME) {
+        if !valid_segment(id) {
+            return Err(invalid(format!("{s:?}")));
+        }
+        return Ok(Ref::temporary(id));
+    }
+    let Some(rest) = s.strip_prefix(SCHEME) else {
+        return Err(invalid(format!("{s:?} does not start with {SCHEME}")));
+    };
+    let parts: Vec<&str> = rest.split('/').collect();
+    if parts.len() < 2 {
+        return Err(invalid(format!("{s:?} needs a path and a key")));
+    }
+    if let Some(bad) = parts.iter().find(|p| !valid_segment(p)) {
+        return Err(invalid(format!("segment {bad:?} in {s:?}")));
+    }
+    match parts.split_last() {
+        Some((key, path)) => Ok(Ref::stored(path.join("/"), *key)),
+        None => Err(invalid(format!("{s:?} needs a path and a key"))),
+    }
+}
+
+/// Checks a secret path (`my-project/dev`) with the same segment rules as a
+/// reference, so anything stored can later be referenced.
+pub fn valid_path(path: &str) -> Result<()> {
+    if path.is_empty() {
+        return Err(invalid("empty path".into()));
+    }
+    match path.split('/').find(|p| !valid_segment(p)) {
+        Some(bad) => Err(invalid(format!("segment {bad:?} in {path:?}"))),
+        None => Ok(()),
+    }
+}
+
+/// Checks a field name with the same rule as a path segment.
+pub fn valid_key(key: &str) -> Result<()> {
+    if valid_segment(key) {
+        Ok(())
+    } else {
+        Err(invalid(format!("key {key:?}")))
+    }
+}
+
+static PLACEHOLDER_RE: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern(r"\{\{\s*((?:vault|bao|kh)://[^{}\s]+)\s*\}\}"));
+
+/// Whether the text contains any `{{vault://...}}`, `{{bao://...}}` or
+/// `{{kh://...}}`.
+pub fn has_placeholder(s: &str) -> bool {
+    PLACEHOLDER_RE.is_match(s)
+}
+
+/// Returns the value of a reference. Errors must not contain the value.
+pub trait Resolver: Send {
+    fn resolve(&mut self, r: &Ref) -> impl Future<Output = Result<String>> + Send;
+}
+
+/// A plain function is a resolver: enough for values already at hand.
+impl<F> Resolver for F
+where
+    F: FnMut(&Ref) -> Result<String> + Send,
+{
+    async fn resolve(&mut self, r: &Ref) -> Result<String> {
+        self(r)
+    }
+}
+
+/// Replaces each placeholder with its resolved value. Returns the expanded
+/// text and the references used, in order of appearance. It stops at the
+/// first reference that is malformed or cannot be resolved; the resolver's
+/// error comes back prefixed with the reference, never with a value.
+pub async fn expand(s: &str, resolver: &mut impl Resolver) -> Result<(String, Vec<Ref>)> {
+    let mut out = String::with_capacity(s.len());
+    let mut used = Vec::new();
+    let mut last = 0;
+    for caps in PLACEHOLDER_RE.captures_iter(s) {
+        let Some(whole) = caps.get(0) else { continue };
+        let r = parse(&caps[1])?;
+        let value = resolver.resolve(&r).await.map_err(|e| e.context(&r))?;
+        out.push_str(&s[last..whole.start()]);
+        out.push_str(&value);
+        last = whole.end();
+        used.push(r);
+    }
+    out.push_str(&s[last..]);
+    Ok((out, used))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    fn block_on<F: Future>(f: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(f)
+    }
+
+    #[test]
+    fn parse_stored() {
+        let r = parse("vault://my-project/dev/API_TOKEN").unwrap();
+        assert_eq!(
+            (r.path.as_str(), r.key.as_str()),
+            ("my-project/dev", "API_TOKEN")
+        );
+        assert_eq!(r.to_string(), "vault://my-project/dev/API_TOKEN");
+    }
+
+    #[test]
+    fn parse_rejects_malformed() {
+        for s in [
+            "my-project/dev/X", // no scheme
+            "vault://X",        // no path
+            "vault://a//X",     // empty segment
+            "vault://a/../X",   // traversal
+            "vault://a/b c/X",  // space
+            "vault://a/b/",     // empty key
+        ] {
+            let err = parse(s).expect_err(s);
+            assert!(err.is(Kind::Invalid), "parse({s:?}) = {err}");
+        }
+    }
+
+    #[test]
+    fn in_scope() {
+        let r = Ref::stored("client-a/prod", "K");
+        for (scope, want) in [
+            ("", true),
+            ("client-a", true),
+            ("client-a/prod", true),
+            ("/client-a/", true),
+            ("client", false),
+            ("client-b", false),
+        ] {
+            assert_eq!(r.in_scope(scope), want, "in_scope({scope:?})");
+        }
+    }
+
+    #[test]
+    fn expand_replaces_in_order() {
+        let vals = HashMap::from([
+            ("vault://p/dev/TOKEN", "s3cr3t"),
+            ("vault://p/dev/USER", "alice"),
+        ]);
+        let mut resolve = |r: &Ref| {
+            vals.get(r.to_string().as_str())
+                .map(|v| v.to_string())
+                .ok_or_else(|| Error::new(Kind::NotFound, "not found"))
+        };
+        let (out, used) = block_on(expand(
+            "Bearer {{vault://p/dev/TOKEN}} user={{ vault://p/dev/USER }}",
+            &mut resolve,
+        ))
+        .unwrap();
+        assert_eq!(out, "Bearer s3cr3t user=alice");
+        assert_eq!(
+            used.iter().map(|r| r.key.as_str()).collect::<Vec<_>>(),
+            ["TOKEN", "USER"]
+        );
+
+        let err = block_on(expand("{{vault://p/dev/MISSING}}", &mut resolve)).unwrap_err();
+        assert_eq!(err.to_string(), "vault://p/dev/MISSING: not found");
+
+        let (out, used) = block_on(expand("no placeholder", &mut resolve)).unwrap();
+        assert_eq!(out, "no placeholder");
+        assert!(used.is_empty());
+    }
+
+    #[test]
+    fn parse_dynamic() {
+        let r = parse("bao://aws/creds/deploy#access_key").unwrap();
+        assert!(r.is_dynamic());
+        assert_eq!(
+            (r.path.as_str(), r.key.as_str()),
+            ("aws/creds/deploy", "access_key")
+        );
+        assert_eq!(r.to_string(), "bao://aws/creds/deploy#access_key");
+        for bad in [
+            "bao://aws/creds/deploy",
+            "bao://#k",
+            "bao://a/../b#k",
+            "bao://a/b#",
+            "bao://a b#k",
+        ] {
+            assert!(parse(bad).is_err(), "parse({bad:?})");
+        }
+    }
+
+    #[test]
+    fn parse_temporary() {
+        let r = parse("kh://k7f3a9qd").unwrap();
+        assert!(r.is_temporary());
+        assert_eq!(r.to_string(), "kh://k7f3a9qd");
+        for bad in ["kh://", "kh://a/b", "kh://..", "kh://a b"] {
+            assert!(parse(bad).is_err(), "parse({bad:?})");
+        }
+    }
+
+    #[test]
+    fn expand_mixes_kinds() {
+        let (got, used) = block_on(expand(
+            "k={{bao://aws/creds/deploy#access_key}} v={{vault://p/K}} t={{kh://abc}}",
+            &mut |r: &Ref| {
+                Ok(format!(
+                    "<{}>",
+                    if r.is_temporary() { &r.path } else { &r.key }
+                ))
+            },
+        ))
+        .unwrap();
+        assert_eq!(got, "k=<access_key> v=<K> t=<abc>");
+        assert_eq!(
+            used.iter().map(|r| r.kind).collect::<Vec<_>>(),
+            [RefKind::Dynamic, RefKind::Stored, RefKind::Temporary]
+        );
+    }
+
+    #[test]
+    fn valid_path_and_key() {
+        for p in [
+            "my-project",
+            "my-project/dev",
+            "a.b/c_d",
+            "aws/creds/role@x",
+        ] {
+            assert!(valid_path(p).is_ok(), "valid_path({p:?})");
+        }
+        for p in ["", "a//b", "../x", "a/./b", "a b", "a/{{x}}"] {
+            assert!(valid_path(p).is_err(), "valid_path({p:?})");
+        }
+        for k in ["", "a/b", "..", "A B"] {
+            assert!(valid_key(k).is_err(), "valid_key({k:?})");
+        }
+    }
+}
