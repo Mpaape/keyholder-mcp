@@ -25,7 +25,7 @@ build/
 *.exe
 
 # Documentation site build
-site/
+/site/
 
 # Claude Code personal settings
 .claude/settings.local.json

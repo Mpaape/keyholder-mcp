@@ -10,7 +10,7 @@ readme = "README.md"
 default-run = "keyholder-mcp"
 
 [workspace]
-members = ["tools/attribution-guard", "tools/tutorials"]
+members = ["tools/attribution-guard", "tools/site", "tools/tutorials"]
 
 # No panic on a request path: these are errors outside tests (clippy.toml
 # allows them there), and an exception has to say why it holds for every

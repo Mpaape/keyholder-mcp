@@ -33,8 +33,10 @@ Outras variáveis da CLI `bao` (por exemplo `BAO_TLS_SERVER_NAME`, `BAO_MAX_RETR
 
 Ao iniciar, o servidor remove `BAO_WRAPPING_TOKEN`, `BAO_TOKEN` e `VAULT_TOKEN` do próprio ambiente, e todo processo filho recebe um ambiente sem `BAO_*`, `VAULT_*` e `KEYHOLDER_*`.
 
-!!! danger "Nunca libere shells ou interpretadores"
-    `KEYHOLDER_ALLOW` não pode ter `sh`, `bash`, `zsh`, `cmd`, `powershell`, `python`, `python3`, `node`, `env`, `printenv` nem nada que execute código recebido. Com eles o agente consegue imprimir ou codificar um segredo; veja [Mascaramento e seu limite](tutorials/masking.md).
+> [!CAUTION]
+> **Nunca libere shells ou interpretadores**
+>
+> `KEYHOLDER_ALLOW` não pode ter `sh`, `bash`, `zsh`, `cmd`, `powershell`, `python`, `python3`, `node`, `env`, `printenv` nem nada que execute código recebido. Com eles o agente consegue imprimir ou codificar um segredo; veja [Mascaramento e seu limite](tutorials/masking.md).
 
 ## Referências
 

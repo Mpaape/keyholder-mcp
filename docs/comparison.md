@@ -4,8 +4,6 @@ Keyholder is not the only MCP server in front of OpenBao or Vault. It is the onl
 
 Checked on 2026-10-14 against each project's README. "Not documented" means the README does not say, not that the feature is missing; open an issue if something here is out of date.
 
-<div class="kh-compare" markdown>
-
 | | Keyholder MCP | mcp-vault | openbao-mcp | vault-mcp-server |
 | --- | --- | --- | --- | --- |
 | Maintainer | [Mpaape](https://github.com/Mpaape/keyholder-mcp) | [Cloud Temple](https://github.com/Cloud-Temple/mcp-vault) | [Knuckles Team](https://github.com/Knuckles-Team/openbao-mcp) | [HashiCorp](https://github.com/hashicorp/vault-mcp-server) |
@@ -19,7 +17,6 @@ Checked on 2026-10-14 against each project's README. "Not documented" means the 
 | Temporary access | <span class="kh-yes">Wrapped single-use token, TTL</span> | <span class="kh-yes">Single-use wrapping, SSH CA, PKI</span> | <span class="kh-unk">Not documented</span> | <span class="kh-unk">Not documented</span> |
 | Scope of the agent | Run named commands with references from one project | 39 tools: secrets, SSH, PKI, policies, audit | OpenBao operations | Mounts, KV read and write, PKI |
 
-</div>
 
 1. The mcp-vault README states that an authorized secret necessarily exists in clear in the response handed to the authorized client.
 2. The README describes the tool as "Read a secret key-value path" and does not say whether the value is returned.

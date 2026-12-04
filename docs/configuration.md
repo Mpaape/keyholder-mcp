@@ -33,8 +33,10 @@ Other variables of the `bao` CLI (for example `BAO_TLS_SERVER_NAME`, `BAO_MAX_RE
 
 At startup the server removes `BAO_WRAPPING_TOKEN`, `BAO_TOKEN` and `VAULT_TOKEN` from its own environment, and every child process gets an environment without `BAO_*`, `VAULT_*` and `KEYHOLDER_*`.
 
-!!! danger "Never allow shells or interpreters"
-    `KEYHOLDER_ALLOW` must not contain `sh`, `bash`, `zsh`, `cmd`, `powershell`, `python`, `python3`, `node`, `env`, `printenv` or anything that runs code it receives. With them the agent can print or encode a secret; see [Masking and its limit](tutorials/masking.md).
+> [!CAUTION]
+> **Never allow shells or interpreters**
+>
+> `KEYHOLDER_ALLOW` must not contain `sh`, `bash`, `zsh`, `cmd`, `powershell`, `python`, `python3`, `node`, `env`, `printenv` or anything that runs code it receives. With them the agent can print or encode a secret; see [Masking and its limit](tutorials/masking.md).
 
 ## References
 
