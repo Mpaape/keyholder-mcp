@@ -17,7 +17,7 @@ o agente pede: curl -H "Authorization: Bearer {{vault://my-project/dev/API_TOKEN
 o agente lê:   api says: hello, caller with header Authorization: Bearer [hidden:vault://my-project/dev/API_TOKEN]
 ```
 
-> Situação: v0.5.0, todo em Rust. Testado de ponta a ponta contra o OpenBao 2.7.1 e contra os programas reais (curl, ssh, sudo, su, git, a AWS CLI); cada tutorial é uma execução real e reconferida.
+> Situação: v0.6.0, todo em Rust, com um console no navegador. Testado de ponta a ponta contra o OpenBao 2.7.1, o HashiCorp Vault 2.2.2, o PostgreSQL e os programas reais (curl, ssh, sudo, su, git, pass, psql, a AWS CLI); cada tutorial é uma execução real e reconferida.
 
 ## Tools
 
