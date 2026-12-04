@@ -6,6 +6,24 @@
 
 - `{{file:VAR}}` in `args` and `env` of `keyholder_run`: the path of the temporary file that `files` created for `VAR`, for tools that take a credential file as an argument (`ssh -i`, `curl --key`, `curl -K`). Unknown names are refused; a file cannot contain `{{file:...}}`. Quickstart tutorial case 4 records it.
 - Themed vault UI: the browser tab is now Keyholder too. The proxy rewrites the page shell's title to `Keyholder` and its favicon to a new `kh/favicon.svg` (a filled mark tuned to read at 16px). Still cosmetic and same-origin. The sidebar, login heading and footer are drawn by OpenBao's Ember app in the browser, out of a proxy's reach, so those words stay OpenBao's.
+- `/kh`: hand a secret to the agent from the chat without the model seeing it. In Claude Code the user types `/kh <value>`; the `UserPromptSubmit` hook `keyholder-mcp stash --hook` hands the value to the project's running Keyholder server and blocks the prompt, so the line never reaches the model. A `/kh` line is always blocked, even when no session could take the value.
+- `kh://` references: the value is kept in the session token's own cubbyhole in OpenBao (`cubbyhole/keyholder/<id>`), private to that token and destroyed with it, for `KEYHOLDER_TEMP_TTL` (default `1h`), at most 50 per session. `keyholder_list` shows it under `temporary`, by name and remaining time; `{{kh://<id>}}` works in `keyholder_run` wherever `{{vault://...}}` does and is masked as `[hidden:kh://<id>]`. Not subject to `KEYHOLDER_SCOPE`; refused by `keyholder-mcp exec`. Audit line: `audit stash ref=kh://<id> ttl=1h`.
+- `keyholder-mcp stash`, without the flag: reads the value in a terminal, without echo, and prints the reference; the value never touches the chat client.
+- Limits of `/kh`: Linux, macOS and WSL only (a Unix socket); the `/kh` line needs Claude Code, other clients use `keyholder-mcp stash`; the chat client and other prompt hooks installed on the machine still receive the typed line.
+- `deploy/policy-project-read.hcl`: the cubbyhole paths, needed only by a token created with `-no-default-policy`.
+- Handing over a secret tutorial (EN and pt-BR), run in CI: the value given and used by reference, its expiry, another session refused, other lines untouched. `khcall` gains `+typed=<line>`, which runs the prompt hook with that line as the chat client does.
+
+### Changed
+
+- Rewritten in Rust. Same tools, same variables, same outputs: the tutorials' recorded outputs are byte for byte the same, except a note in the masking tutorial that named a Go package and the message for a vault certificate that is not trusted, which now reads `cannot reach the vault at <addr>: its certificate is not trusted; set BAO_CACERT to the CA certificate that signed the vault's certificate`. No Go or Python source is left.
+- MCP through `rmcp`, the official Rust SDK. The vault through OpenBao's HTTP API, called directly with `reqwest` over `rustls`.
+- Release binaries: the same six platforms and archive names. The Linux binaries need glibc 2.35 or later (Ubuntu 22.04+, Debian 12+); they are no longer fully static.
+- The vault client reads `BAO_ADDR`, `BAO_TOKEN`, `BAO_WRAPPING_TOKEN`, `BAO_NAMESPACE`, `BAO_CACERT`, `BAO_CAPATH`, `BAO_CLIENT_CERT`, `BAO_CLIENT_KEY`, `BAO_SKIP_VERIFY` and `BAO_CLIENT_TIMEOUT`, each with its `VAULT_` spelling as a fallback. Other variables of the `bao` CLI (for example `BAO_TLS_SERVER_NAME`, `BAO_MAX_RETRIES`) are not read.
+- Durations (`KEYHOLDER_TIMEOUT`, `KEYHOLDER_TEMP_TTL`) are a number with a unit, `ms`, `s`, `m` or `h`, which may be combined: `30s`, `2m`, `1h30m`.
+- CI check names: `test (ubuntu-latest)`, `test (windows-latest)` and `test (macos-latest)` (were `go test (...)`). The job runs `cargo fmt --check`, Clippy with warnings as errors, `cargo test` and `cargo build`.
+- `release.yml` builds each platform on a runner of that system and fails when the version in `Cargo.toml` differs from the release version. The actions the workflows use are pinned to a commit.
+- The attribution guard is a Rust tool, `tools/attribution-guard/`, in place of `scripts/attribution/guard.py`.
+- The AurumCode gate no longer runs the `govet` scanner, which was for Go only. Clippy runs in the `test` job, with warnings as errors, before the gate. The `analysis/hardcoded-secret` exception covered the Go vault client and is gone with that file; the Rust code needs none.
 
 ### Fixed
 

@@ -18,6 +18,8 @@ O Keyholder reduz o alcance de um vazamento de credencial: os valores ficam fora
 | Um comando que não termina | Timeout e teto de 64 KiB de saída | [Configuração](configuration.md#keyholder_run) |
 | Uma chave de nuvem sobrevive à tarefa | Credenciais dinâmicas lidas na execução e revogadas quando o comando termina (usuários IAM da AWS são apagados) | [Credenciais de nuvem](tutorials/cloud.md) |
 | O agente escolhe qualquer caminho de engine | Caminhos dinâmicos precisam estar em `KEYHOLDER_DYNAMIC`, conferidos antes da leitura | [Credenciais de nuvem](tutorials/cloud.md) |
+| Um segredo que não está no cofre é colado no chat | `/kh`: um hook de prompt guarda o valor no cofre e bloqueia a linha antes de o modelo recebê-la | [Entregar um segredo no chat](tutorials/handover.md) |
+| Outra sessão ou outro token lê um valor entregue com `/kh` | O valor fica no cubbyhole do próprio token da sessão, que nenhum outro token lê; ele expira e morre com o token | [Entregar um segredo no chat](tutorials/handover.md) |
 
 ## Em relação a outros servidores MCP
 
@@ -32,6 +34,30 @@ Não são bugs; são a borda do que este desenho consegue fazer.
 - **Um agente hostil com o seu usuário do sistema consegue contornar a fronteira.** Ele poderia ler a memória do servidor ou iniciar processos fora do MCP. O Keyholder não roda com um usuário separado.
 - **Segredos do KV não têm lease.** Um segredo estático vale até você rotacioná-lo; só o token da sessão expira. Use [credenciais dinâmicas](configuration.md#credenciais-dinamicas) onde a nuvem permitir.
 - **Nem toda credencial dinâmica pode ser revogada.** Credenciais STS da AWS e tokens de acesso do GCP só expiram (no mínimo 15 minutos no STS, até uma hora nos tokens do GCP). Prefira roles `iam_user` da AWS quando a chave precisa morrer junto com o comando.
+- **Uma linha `/kh` é digitada no cliente de chat.** O modelo não a recebe, mas o cliente e outros hooks de prompt da máquina sim; e o `/kh` funciona em Linux, macOS e WSL, no Claude Code. A [próxima seção](#um-segredo-digitado-no-chat-kh) traz todos os limites.
+
+## Um segredo digitado no chat (`/kh`)
+
+`/kh <valor>` entrega ao agente um segredo que não está no cofre, sem colá-lo na conversa. Como funciona: [Configuração](configuration.md#kh-um-segredo-entregue-no-chat).
+
+O que protege:
+
+- **O modelo não recebe a linha.** Um hook de prompt a vê primeiro e bloqueia o prompt. Um prompt bloqueado não gasta nenhum turno do modelo.
+- **O hook falha fechado.** Uma vez que a linha é uma linha `/kh`, ela é sempre bloqueada, mesmo quando nenhuma sessão pôde receber o valor.
+- **O valor é privado à sessão.** Ele fica no cubbyhole do próprio token da sessão no OpenBao: nenhum outro token, nem o root, consegue lê-lo, e o OpenBao o destrói quando o token expira ou é revogado. Ele também expira depois de `KEYHOLDER_TEMP_TTL`.
+- **A referência, nunca o valor.** A resposta do hook, o `keyholder_list`, a linha de auditoria e todo erro trazem só `kh://<id>`. A saída é mascarada como em qualquer referência.
+- **A entrada é local e privada.** O valor vai do hook ao servidor por um socket Unix num diretório em que só o seu usuário entra (modo 0700), e o outro lado precisa ser o mesmo usuário do sistema.
+
+Os limites, verificados em teste com o Claude Code 2.1.336:
+
+1. **Só Linux, macOS e WSL.** O hook e o servidor conversam por um socket Unix. No Windows nativo o hook ainda bloqueia a linha e avisa; use o WSL.
+2. **Só o Claude Code, para a linha `/kh`.** Ela depende de um hook de prompt capaz de bloquear. Com outros clientes, use o `keyholder-mcp stash` num terminal.
+3. **A linha é digitada no cliente de chat.** O modelo não a recebe, mas o próprio cliente e **outros hooks de prompt instalados na máquina recebem a mesma linha**. Uma ferramenta de memória ou de log com o próprio hook `UserPromptSubmit` vai registrar o valor e pode devolvê-lo ao modelo mais tarde. A documentação do Claude Code também diz que um prompt bloqueado pode ficar em arquivos locais, como o histórico de prompts. Se houver ferramentas assim instaladas, use o `keyholder-mcp stash` num terminal.
+4. **Os mesmos limites de toda referência.** O comando executado recebe o valor, e o mascaramento só casa o valor exato.
+
+O `keyholder-mcp stash`, rodado num terminal no diretório do projeto, é o jeito mais seguro: ele lê o valor sem eco e o valor nunca encosta no cliente de chat.
+
+Não há um prompt MCP para isso, de propósito: testado com o Claude Code 2.1, os argumentos de um prompt MCP são enviados ao modelo.
 
 ## Modos de execução
 

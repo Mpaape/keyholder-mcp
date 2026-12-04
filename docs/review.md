@@ -15,7 +15,7 @@ Configuration and skills are read from the PR's **base branch**: a new rule appl
 
 | Job | Does |
 | --- | --- |
-| `aurumcode` | Model review, deterministic security pass, gitleaks, Semgrep and `go vet`; runs only when `test` and `tutorials` passed |
+| `aurumcode` | Model review, deterministic security pass, gitleaks and Semgrep; runs only when `test` and `tutorials` passed |
 | `upload-sarif` | Sends the SARIF to the Security tab (code scanning); skipped on fork PRs |
 | `provider` | Fails closed: without `LLM_API_KEY` and `LLM_BASE_URL`, marks `aurumcode/policy-gate` as failed |
 
@@ -51,7 +51,8 @@ Provider profiles and URLs: [AurumCode providers](https://github.com/Mpaape/Auru
 | `gate.inconclusive: block` | A review that did not finish (provider down, scanner failed) never passes |
 | `gitleaks`, `required: true` | Secrets in any commit of the PR, not only in the final tree |
 | `semgrep` | SAST; fails only on lines the PR added |
-| `govet` | `go vet` on the touched packages; fails on a warning |
+
+AurumCode has no linter engine for Rust. Clippy runs in the `test` job instead, with warnings as errors, before the gate.
 
 `aurumcode/policy-gate` is a required check in the `main` ruleset ([`.github/rulesets/main.json`](https://github.com/Mpaape/keyholder-mcp/blob/main/.github/rulesets/main.json)).
 
@@ -77,29 +78,30 @@ Citable id: `<skill>#<slug of the heading>`, for example `security#sec-001`. Hea
 | SEC-012 New dependencies are justified | No |
 | SEC-013 Public repository: nothing internal | Yes |
 | SEC-014 Examples and tests use fake values only | Yes |
+| SEC-015 A value typed in the chat never reaches the model | Yes |
 
-### `review` — paths ["cmd/**", "internal/**"]
+### `review` — paths ["src/**", "tests/**", "tools/**"]
 
 | Rule | Blocks |
 | --- | --- |
 | REV-001 Errors are handled and carry context | Yes |
 | REV-002 New behavior comes with a test | Yes |
-| REV-003 Context is propagated | No |
+| REV-003 Nothing waits forever | No |
 | REV-004 stdout belongs to the MCP protocol | Yes |
 | REV-005 No panic on a request path | Yes |
 | REV-006 Windows, Linux and macOS | No |
 | REV-007 Messages to the agent are actionable | No |
-| REV-008 Formatted and vetted code | No |
+| REV-008 Formatted and linted code | No |
 | REV-009 Docs follow the change | No |
 
-### `solid` — paths ["cmd/**", "internal/**"]
+### `solid` — paths ["src/**"]
 
 | Rule | Blocks |
 | --- | --- |
-| SOLID-S One responsibility per package | No |
+| SOLID-S One responsibility per module | No |
 | SOLID-O Open for extension, closed for modification | No |
 | SOLID-L Substitution without surprise | No |
-| SOLID-I Small interfaces, defined by the consumer | No |
+| SOLID-I Small traits, defined by the consumer | No |
 | SOLID-D Depend on abstractions | Yes |
 
 To change a rule, edit its section in the `SKILL.md`. To add one, add a `## ` section with an id and a title; `severity: error` on the first line of the body makes it blocking.
@@ -110,7 +112,7 @@ A reviewed false positive goes in `exceptions` in `.aurumcode/config.yml`, with 
 
 | Rule | File | Reason | Expires |
 | --- | --- | --- | --- |
-| `analysis/hardcoded-secret` | `internal/bao/bao.go` | `EnvWrappingToken` and `EnvToken` hold environment variable names, not secrets | 2027-04-13 |
+| `analysis/hardcoded-secret` | `src/bao.rs` | `ENV_WRAPPING_TOKEN` and `ENV_TOKEN` hold environment variable names, not secrets | 2027-04-13 |
 
 ## Running it locally
 

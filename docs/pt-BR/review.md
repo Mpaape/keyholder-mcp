@@ -15,7 +15,7 @@ A configuração e as skills são lidas do **branch base** do PR: uma regra nova
 
 | Job | Faz |
 | --- | --- |
-| `aurumcode` | Revisão pelo modelo, passe determinístico de segurança, gitleaks, Semgrep e `go vet`; só roda se `test` e `tutorials` passaram |
+| `aurumcode` | Revisão pelo modelo, passe determinístico de segurança, gitleaks e Semgrep; só roda se `test` e `tutorials` passaram |
 | `upload-sarif` | Envia o SARIF para a aba Security (code scanning); pulado em PRs de fork |
 | `provider` | Falha fechado: sem `LLM_API_KEY` e `LLM_BASE_URL`, marca `aurumcode/policy-gate` como reprovado |
 
@@ -51,7 +51,8 @@ Perfis e URLs de provedores: [provedores do AurumCode](https://github.com/Mpaape
 | `gate.inconclusive: block` | Uma revisão que não terminou (provedor fora, scanner falhou) nunca passa |
 | `gitleaks`, `required: true` | Segredos em qualquer commit do PR, não só na árvore final |
 | `semgrep` | SAST; reprova só em linhas que o PR acrescentou |
-| `govet` | `go vet` nos pacotes alterados; reprova com um aviso |
+
+O AurumCode não tem um motor de lint para Rust. O Clippy roda no job `test`, com avisos como erros, antes do gate.
 
 O `aurumcode/policy-gate` é check obrigatório no ruleset do `main` ([`.github/rulesets/main.json`](https://github.com/Mpaape/keyholder-mcp/blob/main/.github/rulesets/main.json)).
 
@@ -77,29 +78,30 @@ Id citável: `<skill>#<slug do título da seção>`, por exemplo `security#sec-0
 | SEC-012 New dependencies are justified | Não | Dependência nova tem justificativa |
 | SEC-013 Public repository: nothing internal | Sim | Repositório público: nada interno |
 | SEC-014 Examples and tests use fake values only | Sim | Exemplos e testes só com valores falsos |
+| SEC-015 A value typed in the chat never reaches the model | Sim | Um valor digitado no chat nunca chega ao modelo |
 
-### `review` — caminhos ["cmd/**", "internal/**"]
+### `review` — caminhos ["src/**", "tests/**", "tools/**"]
 
 | Regra | Bloqueia | Em resumo |
 | --- | --- | --- |
 | REV-001 Errors are handled and carry context | Sim | Erros são tratados e levam contexto |
 | REV-002 New behavior comes with a test | Sim | Comportamento novo vem com teste |
-| REV-003 Context is propagated | Não | O `context` é propagado |
+| REV-003 Nothing waits forever | Não | Nada espera para sempre |
 | REV-004 stdout belongs to the MCP protocol | Sim | O stdout é do protocolo MCP |
 | REV-005 No panic on a request path | Sim | Sem panic no caminho de uma requisição |
 | REV-006 Windows, Linux and macOS | Não | Windows, Linux e macOS |
 | REV-007 Messages to the agent are actionable | Não | Mensagens ao agente dizem o que fazer |
-| REV-008 Formatted and vetted code | Não | Código formatado e passado no vet |
+| REV-008 Formatted and linted code | Não | Código formatado e passado no lint |
 | REV-009 Docs follow the change | Não | A documentação acompanha a mudança |
 
-### `solid` — caminhos ["cmd/**", "internal/**"]
+### `solid` — caminhos ["src/**"]
 
 | Regra | Bloqueia | Em resumo |
 | --- | --- | --- |
-| SOLID-S One responsibility per package | Não | Uma responsabilidade por pacote |
+| SOLID-S One responsibility per module | Não | Uma responsabilidade por módulo |
 | SOLID-O Open for extension, closed for modification | Não | Aberto para extensão, fechado para modificação |
 | SOLID-L Substitution without surprise | Não | Substituição sem surpresa |
-| SOLID-I Small interfaces, defined by the consumer | Não | Interfaces pequenas, definidas por quem consome |
+| SOLID-I Small traits, defined by the consumer | Não | Traits pequenos, definidos por quem consome |
 | SOLID-D Depend on abstractions | Sim | Dependa de abstrações |
 
 Para mudar uma regra, edite a seção dela no `SKILL.md`. Para criar uma, acrescente uma seção `## ` com id e título; `severity: error` na primeira linha do corpo a torna bloqueante.
@@ -110,7 +112,7 @@ Um falso positivo revisado entra em `exceptions` no `.aurumcode/config.yml`, com
 
 | Regra | Arquivo | Motivo | Expira |
 | --- | --- | --- | --- |
-| `analysis/hardcoded-secret` | `internal/bao/bao.go` | `EnvWrappingToken` e `EnvToken` guardam nomes de variáveis de ambiente, não segredos | 2027-04-13 |
+| `analysis/hardcoded-secret` | `src/bao.rs` | `ENV_WRAPPING_TOKEN` e `ENV_TOKEN` guardam nomes de variáveis de ambiente, não segredos | 2027-04-13 |
 
 ## Rodar localmente
 

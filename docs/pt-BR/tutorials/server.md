@@ -11,7 +11,7 @@ Cada comando e cada saída abaixo vêm de uma execução real, gravada em `demo/
 ## Como rodar
 
 ```bash
-bash demo/tutorials/server/run.sh all       # precisa de bao, openssl, python3, curl e go
+bash demo/tutorials/server/run.sh all       # precisa de bao, openssl, python3, curl e cargo
 bash demo/tutorials/server/run.sh --check
 ```
 

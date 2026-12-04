@@ -90,6 +90,7 @@ From each project's README on 2026-10-14. They manage the vault for the agent; K
 - A leaked session token dies with its TTL; a wrapped token works once.
 - Only commands you name run, and never through a shell.
 - References outside the project scope are refused.
+- A secret you type as `/kh ...` in Claude Code is kept in the vault and never sent to the model.
 
 </div>
 
@@ -99,6 +100,7 @@ From each project's README on 2026-10-14. They manage the vault for the agent; K
 
 - Hide the value from the command it runs: that command needs it.
 - Catch an encoded value: an allowed interpreter can escape the mask, as [the masking tutorial](tutorials/masking.md) shows.
+- Hide a `/kh` line from the chat client itself, or from other prompt hooks installed on the machine.
 - Stop a hostile agent running as your own OS user.
 
 </div>
@@ -119,6 +121,6 @@ bao token create -policy=my-project-read -ttl=8h -explicit-max-ttl=8h -wrap-ttl=
 
 Then add `keyholder-mcp` to [Claude Code, Cursor or Codex](clients.md) with that wrapped token. Every step, explained: [Getting started](getting-started.md). Every behaviour, with real output: [Tutorials](tutorials/index.md).
 
-Version 0.4.1, MIT licensed. [Source, issues and releases on GitHub](https://github.com/Mpaape/keyholder-mcp). Cloud CLIs get a credential made for each run: [cloud credentials](tutorials/cloud.md). For real secrets, run a [persistent vault](server.md). Next on the [roadmap](spec.md#11-roadmap): access requests from the agent, SSH.
+Version 0.4.1, MIT licensed. [Source, issues and releases on GitHub](https://github.com/Mpaape/keyholder-mcp). Cloud CLIs get a credential made for each run: [cloud credentials](tutorials/cloud.md). For real secrets, run a [persistent vault](server.md). To give the agent a secret from the chat without the model seeing it, type [`/kh`](tutorials/handover.md). Next on the [roadmap](spec.md#11-roadmap): access requests from the agent, SSH.
 
 </div>

@@ -22,15 +22,15 @@ o agente lê:   api says: hello, caller with header Authorization: Bearer [hidde
 | Tool | Faz | Devolve |
 | --- | --- | --- |
 | `keyholder_status` | Estado do cofre e da sessão | Selado ou não, TTL restante, políticas; nunca o token |
-| `keyholder_list` | Referências no escopo do projeto | Só nomes `vault://` |
-| `keyholder_run` | Roda um comando permitido com `{{vault://...}}` em `args`, `env` ou `files`, e `credentials` de nuvem criadas para a execução | Código de saída, stdout e stderr mascarados, referências usadas |
+| `keyholder_list` | Referências no escopo do projeto e os valores que o usuário entregou com `/kh` | Só nomes `vault://` e `kh://` |
+| `keyholder_run` | Roda um comando permitido com `{{vault://...}}` ou `{{kh://...}}` em `args`, `env` ou `files`, e `credentials` de nuvem criadas para a execução | Código de saída, stdout e stderr mascarados, referências usadas |
 
 ## Início rápido
 
-Baixe o `keyholder-mcp` (e o cliente de depuração `khcall`) para Linux, macOS ou Windows em [Releases](https://github.com/Mpaape/keyholder-mcp/releases) e confira com o `SHA256SUMS`, ou compile com Go 1.25+. Também é preciso o [OpenBao](https://openbao.org/docs/install/).
+Baixe o `keyholder-mcp` (e o cliente de depuração `khcall`) para Linux, macOS ou Windows em [Releases](https://github.com/Mpaape/keyholder-mcp/releases) e confira com o `SHA256SUMS`, ou compile com [Rust](https://rustup.rs) e um compilador C. Os binários de Linux precisam de glibc 2.35 ou superior (Ubuntu 22.04+, Debian 12+). Também é preciso o [OpenBao](https://openbao.org/docs/install/).
 
 ```bash
-go build -o keyholder-mcp ./cmd/keyholder-mcp     # ou use o binário de uma release
+cargo build --release --locked --bins              # em target/release/; ou use o binário de uma release
 
 bao server -dev -dev-root-token-id=root-dev        # em memória, nunca com segredos reais: veja Cofre persistente
 
@@ -42,6 +42,22 @@ bao token create -policy=my-project-read -ttl=8h -explicit-max-ttl=8h -wrap-ttl=
 
 Depois cadastre o `keyholder-mcp` no seu cliente MCP com `BAO_ADDR`, `BAO_WRAPPING_TOKEN`, `KEYHOLDER_SCOPE=my-project` e `KEYHOLDER_ALLOW=curl`. Passo a passo: [Primeiros passos](https://mpaape.github.io/keyholder-mcp/pt-BR/getting-started/). Configuração no Claude Code, Cursor e Codex: [Clientes MCP](https://mpaape.github.io/keyholder-mcp/pt-BR/clients/).
 
+## Entregar um segredo no chat
+
+Quando o agente precisa de um segredo que não está no cofre, não cole o valor na conversa. No Claude Code, digite `/kh pw-fake-typed-in-the-chat`: um hook de prompt guarda o valor no canto privado da sessão no cofre e bloqueia a linha, então o modelo nunca a recebe. O agente ganha uma referência `{{kh://<id>}}`, que funciona como qualquer outra e expira em uma hora. O hook, em `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "keyholder-mcp stash --hook" } ] }
+    ]
+  }
+}
+```
+
+Linux, macOS e WSL. A linha continua sendo digitada no cliente de chat, então outros hooks de prompt instalados na máquina também a recebem; o `keyholder-mcp stash`, rodado num terminal, deixa o valor totalmente fora do cliente de chat. Veja o [tutorial](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/handover/) e os limites no [modelo de segurança](https://mpaape.github.io/keyholder-mcp/pt-BR/security/).
+
 ## Credenciais de nuvem
 
 Com o plugin de segredos da AWS ou do GCP do OpenBao, `credentials: ["aws:aws/creds/deploy"]` dá à AWS CLI uma chave criada para aquela execução e revogada quando ela termina; `gcp:` dá ao gcloud um arquivo com o token de acesso. Veja [Credenciais de nuvem](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/cloud/).
@@ -52,6 +68,7 @@ Com o plugin de segredos da AWS ou do GCP do OpenBao, `credentials: ["aws:aws/cr
 - Os comandos rodam sem shell, só se estiverem em `KEYHOLDER_ALLOW`, e só com referências dentro de `KEYHOLDER_SCOPE`.
 - `BAO_*`, `VAULT_*` e `KEYHOLDER_*` nunca chegam ao processo filho.
 - O mascaramento casa só o valor exato. Nunca libere shells ou interpretadores (`sh`, `bash`, `python`, `env`).
+- Uma linha `/kh` nunca chega ao modelo; o cliente de chat e outros hooks de prompt da máquina a recebem.
 - Não protege contra um agente hostil rodando com o seu próprio usuário do sistema.
 
 Detalhes: [Modelo de segurança](https://mpaape.github.io/keyholder-mcp/pt-BR/security/).
@@ -65,11 +82,11 @@ Outros servidores MCP para OpenBao e Vault ([mcp-vault](https://github.com/Cloud
 | Página | Conteúdo |
 | --- | --- |
 | [Primeiros passos](https://mpaape.github.io/keyholder-mcp/pt-BR/getting-started/) | Do zero a um agente usando uma credencial |
-| [Tutoriais](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/) | Início rápido, acesso temporário, proteções, mascaramento, nuvem, cofre persistente; saídas reais |
+| [Tutoriais](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/) | Início rápido, acesso temporário, proteções, mascaramento, entrega de um segredo no chat, nuvem, cofre persistente; saídas reais |
 | [Cofre persistente](https://mpaape.github.io/keyholder-mcp/pt-BR/server/) | OpenBao com dados em disco, TLS e destrancamento, para segredos reais |
 | [Configuração](https://mpaape.github.io/keyholder-mcp/pt-BR/configuration/) | Cada variável, tool e campo |
 | [Modelo de segurança](https://mpaape.github.io/keyholder-mcp/pt-BR/security/) | O que é protegido e o que não é |
-| [Arquitetura](https://mpaape.github.io/keyholder-mcp/pt-BR/architecture/) | Componentes, fluxo de acesso, pacotes |
+| [Arquitetura](https://mpaape.github.io/keyholder-mcp/pt-BR/architecture/) | Componentes, fluxo de acesso, módulos |
 | [Especificação](https://mpaape.github.io/keyholder-mcp/pt-BR/spec/) | Requisitos, decisões, critérios de aceite, roteiro |
 | [Revisão de código](https://mpaape.github.io/keyholder-mcp/pt-BR/review/) | Regras do AurumCode de segurança, review e SOLID |
 

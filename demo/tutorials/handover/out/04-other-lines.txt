@@ -1,0 +1,14 @@
+# Only a /kh line is held back; a /kh line is never sent on, even when it cannot be kept
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall '+typed=explain what this repository does' +typed=/kh
+### typed in the chat
+(sent to the model as typed)
+### typed in the chat
+Keyholder: give the value after the command, for example /kh my-value. Nothing was sent to the model.
+exit_code=0
+
+With no session to take the value (the agent is not running), the line is still stopped:
+
+$ echo '{"prompt":"/kh pw-fake-typed-in-the-chat"}' | keyholder-mcp stash --hook
+{"decision":"block","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","suppressOriginalPrompt":true},"reason":"Keyholder could not keep the value: no Keyholder session is open for this project; start the agent with the keyholder MCP server and a valid token first. Nothing was sent to the model."}
+exit_code=0

@@ -1,21 +1,35 @@
 # Configuração
 
-O `keyholder-mcp` não tem arquivo de configuração nem flags além de `-version`. Tudo vem de variáveis de ambiente definidas pelo cliente MCP que o inicia.
+O `keyholder-mcp` não tem arquivo de configuração nem flags além de `-version`. Tudo vem de variáveis de ambiente definidas pelo cliente MCP que o inicia. Dois subcomandos ficam no mesmo binário: [`exec`](#exec-um-servico-com-os-segredos-no-ambiente) e [`stash`](#keyholder-mcp-stash).
 
 ## Variáveis de ambiente
 
 | Variável | Padrão | Significado |
 | --- | --- | --- |
-| `BAO_ADDR` | `https://127.0.0.1:8200` (padrão do cliente OpenBao) | Endereço do cofre |
+| `BAO_ADDR` | `https://127.0.0.1:8200` | Endereço do cofre |
 | `BAO_WRAPPING_TOKEN` | — | Token embrulhado, de uso único. **Preferido.** Desembrulhado uma vez ao iniciar |
 | `BAO_TOKEN` | — | Token comum. Aceito para testes locais; prefira o embrulhado |
 | `KEYHOLDER_KV_MOUNT` | `secret` | Mount do KV **v2** que guarda os segredos |
 | `KEYHOLDER_SCOPE` | vazio (tudo) | Prefixo de caminho do projeto. Referências fora dele são recusadas e não aparecem na listagem. Vazio gera um aviso no log |
 | `KEYHOLDER_ALLOW` | vazio (nada) | Comandos que o agente pode rodar, separados por vírgula, pelo nome exato: `curl,aws,gcloud` |
 | `KEYHOLDER_DYNAMIC` | vazio (nenhum) | Caminhos do OpenBao de [segredos dinâmicos](#credenciais-dinamicas) que o agente pode usar, separados por vírgula, pelo caminho exato: `aws/creds/deploy,gcp/roleset/viewer/token` |
-| `KEYHOLDER_TIMEOUT` | `5m` | Tempo máximo por execução ([duração do Go](https://pkg.go.dev/time#ParseDuration): `30s`, `2m`) |
+| `KEYHOLDER_TIMEOUT` | `5m` | Tempo máximo por execução, uma duração |
+| `KEYHOLDER_TEMP_TTL` | `1h` | Por quanto tempo fica guardado um valor entregue com [`/kh`](#kh-um-segredo-entregue-no-chat), uma duração |
 
-TLS e outras opções do cliente seguem as variáveis da CLI do OpenBao lidas pelo cliente oficial em Go (`BAO_CACERT`, `BAO_CLIENT_CERT`, `BAO_CLIENT_KEY`, `BAO_NAMESPACE`...). Esse cliente aceita os nomes `VAULT_*` como alternativa.
+Uma duração é um número com uma unidade. As unidades são `ms`, `s`, `m` e `h`, e podem ser combinadas: `30s`, `2m`, `1h30m`.
+
+O cliente do cofre lê estas variáveis da CLI `bao`, cada uma com a grafia `VAULT_` como alternativa (`VAULT_ADDR`, `VAULT_CACERT`...):
+
+| Variável | Significado |
+| --- | --- |
+| `BAO_ADDR`, `BAO_WRAPPING_TOKEN`, `BAO_TOKEN` | Endereço e token, como acima |
+| `BAO_NAMESPACE` | Namespace enviado em toda requisição |
+| `BAO_CACERT`, `BAO_CAPATH` | Um arquivo de certificado de CA, ou um diretório deles, em PEM. Quando definidos, só essa CA é confiável; sem eles vale o repositório de certificados do sistema operacional |
+| `BAO_CLIENT_CERT`, `BAO_CLIENT_KEY` | Certificado de cliente e a chave dele, em PEM, para um cofre que exige um |
+| `BAO_SKIP_VERIFY` | `1`, `t` ou `true` desliga a verificação do certificado. Só para testes locais |
+| `BAO_CLIENT_TIMEOUT` | Tempo limite de cada requisição ao cofre, uma duração ou um número de segundos. Padrão `60s` |
+
+Outras variáveis da CLI `bao` (por exemplo `BAO_TLS_SERVER_NAME`, `BAO_MAX_RETRIES`) não são lidas. Um cofre num endereço de loopback nunca é acessado por um proxy vindo do ambiente.
 
 Ao iniciar, o servidor remove `BAO_WRAPPING_TOKEN`, `BAO_TOKEN` e `VAULT_TOKEN` do próprio ambiente, e todo processo filho recebe um ambiente sem `BAO_*`, `VAULT_*` e `KEYHOLDER_*`.
 
@@ -33,7 +47,7 @@ vault://my-project/dev/API_TOKEN
 
 - **caminho**: o caminho do segredo dentro do mount (`secret/my-project/dev` → `my-project/dev`).
 - **chave**: o campo dentro do segredo.
-- Os segmentos usam `A-Z a-z 0-9 _ . -`; segmento vazio, `.` e `..` são recusados.
+- Os segmentos usam `A-Z a-z 0-9 _ . @ -`; segmento vazio, `.` e `..` são recusados.
 - O valor precisa ser texto.
 
 No `keyholder_run`, a referência vai dentro de um placeholder, `{{vault://caminho/CHAVE}}`, em qualquer ponto de um argumento, do valor de uma variável ou do valor de um arquivo. Cabem vários placeholders numa mesma string.
@@ -46,6 +60,15 @@ bao://aws/creds/deploy#access_key
 ```
 
 O caminho é relativo à raiz do OpenBao, não ao mount do KV, e precisa estar em `KEYHOLDER_DYNAMIC`. Numa execução cada caminho é lido uma vez, então `#access_key` e `#secret_key` vêm da mesma credencial. Veja [Credenciais dinâmicas](#credenciais-dinamicas).
+
+Uma referência **temporária** aponta para um valor que o usuário entregou no chat:
+
+```text
+kh://k7f3a9qd
+     └─ id ─┘
+```
+
+O Keyholder cria o id quando guarda o valor. A referência pertence à sessão que a recebeu: não passa pelo `KEYHOLDER_SCOPE`, nenhuma outra sessão consegue usá-la, e ela expira. Veja [`/kh`](#kh-um-segredo-entregue-no-chat).
 
 ## Tools
 
@@ -66,7 +89,7 @@ Nunca devolve o token nem o accessor.
 
 ### `keyholder_list`
 
-Sem entrada. Saída: `scope`, `entries` (cada uma com `ref` e `version`), `dynamic` (cada caminho dinâmico permitido com uma dica `use`, por exemplo `credentials: ["aws:aws/creds/deploy"]`; a listagem nunca o lê) e um `note` para o agente. Percorre o escopo (até 500 entradas), lendo cada segredo para saber os nomes dos campos e descartando os valores.
+Sem entrada. Saída: `scope`, `entries` (cada uma com `ref` e `version`), `dynamic` (cada caminho dinâmico permitido com uma dica `use`, por exemplo `credentials: ["aws:aws/creds/deploy"]`; a listagem nunca o lê), `temporary` (cada valor que o usuário entregou com [`/kh`](#kh-um-segredo-entregue-no-chat) e que ainda não expirou, como `{"ref": "kh://<id>", "expires_in_seconds": N}`; só nomes, nunca valores) e um `note` para o agente. `dynamic` e `temporary` não aparecem quando vazios. Percorre o escopo (até 500 entradas), lendo cada segredo para saber os nomes dos campos e descartando os valores.
 
 ### `keyholder_run`
 
@@ -75,7 +98,7 @@ Entrada:
 | Campo | Tipo | Significado |
 | --- | --- | --- |
 | `command` | texto | Nome de um comando permitido. Sem caminho, sem placeholder |
-| `args` | lista de textos | Argumentos; podem conter `{{vault://...}}` e `{{bao://...}}` |
+| `args` | lista de textos | Argumentos; podem conter `{{vault://...}}`, `{{bao://...}}` e `{{kh://...}}` |
 | `env` | mapa | Variáveis extras para o filho; os valores podem conter placeholders. Nomes `BAO_*`, `VAULT_*`, `KEYHOLDER_*` são recusados |
 | `files` | mapa | Variáveis que recebem o **caminho** de um arquivo temporário com o valor (modo 0600, apagado depois da execução), para ferramentas que leem a credencial de um arquivo; `{{file:VAR}}` em `args` ou `env` é esse caminho |
 | `credentials` | lista de textos | Credenciais de nuvem no formato que cada CLI espera: `aws:<caminho>` ou `gcp:<caminho>`. Veja [Credenciais dinâmicas](#credenciais-dinamicas) |
@@ -125,10 +148,13 @@ A [política de exemplo](https://github.com/Mpaape/keyholder-mcp/blob/main/deplo
 | `secret/data/my-project/*` | read | `keyholder_run` (resolver), `keyholder_list` (nomes dos campos) |
 | `secret/metadata/my-project`, `.../*` | list, read | `keyholder_list` |
 | `auth/token/lookup-self` | read | `keyholder_status` (já está na política `default` do OpenBao) |
+| `cubbyhole/keyholder`, `.../*` | create, update, read, list, delete | Valores entregues com [`/kh`](#kh-um-segredo-entregue-no-chat) (já está na política `default` do OpenBao) |
 
 Para credenciais dinâmicas, acrescente uma segunda política como a [`deploy/policy-cloud.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/policy-cloud.hcl): `read` em cada caminho de `KEYHOLDER_DYNAMIC` e `update` em `sys/leases/revoke`, que o Keyholder usa para revogar depois da execução.
 
 Sem `lookup-self`, o `keyholder_status` estima o TTL pela resposta do desembrulho e avisa isso em `session_error`.
+
+A política `default` do OpenBao já deixa um token usar o próprio cubbyhole. Só um token criado com `-no-default-policy` precisa dos caminhos de cubbyhole da política de exemplo; sem eles o `/kh` responde que o token da sessão não pode usar o cubbyhole.
 
 ## Trilha de auditoria
 
@@ -138,7 +164,15 @@ Cada `keyholder_run` escreve uma linha no stderr do servidor, que os clientes MC
 2026/10/13 22:35:40 audit cmd="curl" refs=[vault://my-project/dev/API_TOKEN] exit=0 dur=8ms status=ok
 ```
 
-Ela registra o nome do comando, as referências, o código de saída, a duração e o resultado. Nunca valores, nunca argumentos. Os [audit devices](https://openbao.org/docs/audit/) do próprio OpenBao registram cada leitura do lado do cofre.
+Ela registra o nome do comando, as referências, o código de saída, a duração e o resultado. Nunca valores, nunca argumentos.
+
+Cada valor entregue com [`/kh`](#kh-um-segredo-entregue-no-chat) também escreve uma linha, com a referência e o tempo de vida, nunca o valor:
+
+```text
+2026/10/13 22:35:12 audit stash ref=kh://k7f3a9qd ttl=1h
+```
+
+Os horários são UTC. Os [audit devices](https://openbao.org/docs/audit/) do próprio OpenBao registram cada leitura do lado do cofre.
 
 ## khcall
 
@@ -146,10 +180,83 @@ O `khcall` é um cliente MCP mínimo para depuração e para os tutoriais:
 
 ```bash
 khcall [-server keyholder-mcp] -tools
-khcall [-server keyholder-mcp] <tool> ['<argumentos json>'] [+wait=<duração>] [<tool> ...]
+khcall [-server keyholder-mcp] <chamada> ['<argumentos json>'] [<chamada> ...]
 ```
 
-Todas as chamadas rodam numa sessão (um servidor, um desembrulho). `+wait=7s` pausa entre chamadas. Código de saída: 0 quando todas dão certo, 1 quando uma tool reporta erro, 2 em erro de uso ou de protocolo.
+Uma chamada é o nome de uma tool, `+wait=<duração>` ou `+typed=<linha>`. Todas as chamadas rodam numa sessão (um servidor, um desembrulho). `+wait=7s` pausa entre chamadas. `+typed=<linha>` é o usuário digitando uma linha no chat: o `khcall` roda o hook de prompt (`keyholder-mcp stash --hook`) com essa linha, exatamente como o Claude Code faz, e imprime o que a tela do usuário mostraria. `+typed=/kh pw-fake-typed-in-the-chat` entrega um valor, e `kh://LAST` nos argumentos de uma chamada seguinte representa a referência com que essa linha foi guardada. Código de saída: 0 quando todas dão certo, 1 quando uma tool reporta erro, 2 em erro de uso ou de protocolo.
+
+## `/kh`: um segredo entregue no chat
+
+Às vezes o agente precisa de um segredo que não está no cofre: uma senha que você acabou de receber, um token de uso único. Colado na conversa, ele vai para o modelo. O `/kh` o entrega ao Keyholder, e o agente recebe uma referência.
+
+No Claude Code, com o [hook de prompt](clients.md#kh-entregar-um-segredo-pelo-chat) instalado, digite o valor depois de `/kh`:
+
+```text
+/kh pw-fake-typed-in-the-chat
+```
+
+As aspas são opcionais: um par de `"` ou `'` em volta do valor é removido, e o valor pode ter espaços. O hook, `keyholder-mcp stash --hook`, vê a linha antes do modelo, entrega o valor ao servidor Keyholder em execução daquele projeto e **bloqueia o prompt**, então a linha nunca chega ao modelo. A sua tela mostra (a mensagem é do programa, em inglês):
+
+```text
+Keyholder kept the value in the vault as {{kh://k7f3a9qd}} (expires in 1h). It was not sent to the model. Now tell the agent what to do with it, by that reference.
+```
+
+As grafias `/keyholder:kh ...` e `/mcp__keyholder__kh ...` são seguradas do mesmo jeito.
+
+| Ponto | Comportamento |
+| --- | --- |
+| Onde o valor fica | No **cubbyhole** do próprio token da sessão no OpenBao, em `cubbyhole/keyholder/<id>`. O cubbyhole é um armazenamento privado de um único token: nenhum outro token, nem o root, consegue lê-lo, e o OpenBao o destrói quando o token expira ou é revogado |
+| Por quanto tempo | `KEYHOLDER_TEMP_TTL`, padrão `1h`, e nunca mais que o token da sessão |
+| Quantos | No máximo 50 por sessão |
+| O que o agente vê | O `keyholder_list` mostra `{"ref": "kh://<id>", "expires_in_seconds": N}` em `temporary`: só nomes, nunca valores |
+| Como o agente usa | `{{kh://<id>}}` no `keyholder_run`, onde `{{vault://...}}` funciona: `args`, `env` e `files`. A saída vem mascarada como `[hidden:kh://<id>]`, e a referência aparece em `refs_used` e na linha de auditoria |
+| Escopo | Não passa pelo `KEYHOLDER_SCOPE`: o valor pertence à sessão, não a um caminho de projeto |
+| `exec` | O `keyholder-mcp exec` recusa `kh://`: é um processo separado, outra sessão |
+
+Passado o tempo, o `keyholder_run` responde `kh://<id>: this temporary value expired; the user must give it again with /kh`.
+
+### `keyholder-mcp stash`
+
+```bash
+keyholder-mcp stash [--hook]
+```
+
+Sem a flag, rode num terminal, no diretório do projeto. Ele lê o valor do stdin, digitado sem eco num terminal, entrega à sessão e imprime a referência:
+
+```text
+$ keyholder-mcp stash
+Value (not shown):
+{{kh://k7f3a9qd}} (expires in 1h)
+```
+
+É o jeito mais seguro: o valor nunca encosta no cliente de chat. Funciona com qualquer cliente MCP. O valor nunca é lido de um argumento.
+
+Com `--hook` ele é o hook de prompt do cliente de chat: lê o JSON do hook no stdin e responde com um bloqueio quando o prompt é uma linha `/kh`. Qualquer outro prompt passa intacto.
+
+### Como o hook e o servidor se encontram
+
+O servidor escuta num socket Unix, num diretório privado do seu usuário: `$XDG_RUNTIME_DIR/keyholder-mcp/`, ou `kh-<uid>` dentro do diretório temporário, com modo 0700. O nome do socket vem do diretório do projeto e do id do processo do servidor. O diretório do projeto é o `CLAUDE_PROJECT_DIR`, que o Claude Code informa tanto aos hooks quanto aos servidores MCP; sem essa variável, é o diretório em que o processo foi iniciado. O outro lado precisa ser o mesmo usuário do sistema. Se houver várias sessões do Keyholder abertas para o mesmo projeto, cada uma guarda o valor com a própria referência. Com um cliente que não define `CLAUDE_PROJECT_DIR`, rode o `keyholder-mcp stash` no diretório em que esse cliente iniciou o servidor.
+
+### Uma linha `/kh` nunca segue adiante
+
+O hook falha fechado. Uma vez que a linha é uma linha `/kh`, ela é sempre bloqueada, mesmo quando nenhuma sessão pôde receber o valor:
+
+```text
+Keyholder could not keep the value: no Keyholder session is open for this project; start the agent with the keyholder MCP server and a valid token first. Nothing was sent to the model.
+```
+
+Não há um prompt MCP para isso, de propósito: testado com o Claude Code 2.1, os argumentos de um prompt MCP são enviados ao modelo.
+
+### Limites
+
+Verificados em teste com o Claude Code 2.1.336. O [modelo de segurança](security.md#um-segredo-digitado-no-chat-kh) diz o que cada um significa.
+
+1. **Só Linux, macOS e WSL.** O hook e o servidor conversam por um socket Unix. No Windows nativo o hook ainda bloqueia a linha e avisa; use o WSL.
+2. **Só o Claude Code, para a linha `/kh`.** Ela depende de um hook de prompt capaz de bloquear. Com outros clientes, use o `keyholder-mcp stash` num terminal.
+3. **A linha é digitada no cliente de chat.** O modelo não a recebe, mas o próprio cliente e outros hooks de prompt instalados na máquina recebem a mesma linha. Se houver uma ferramenta de memória ou de log com o próprio hook `UserPromptSubmit`, use o `keyholder-mcp stash` num terminal.
+4. **Os mesmos limites de toda referência.** O comando executado recebe o valor, e o mascaramento só casa o valor exato.
+
+Gravado no [tutorial de entrega de um segredo](tutorials/handover.md).
 
 ## `{{file:VAR}}`: um arquivo de credencial como argumento
 
@@ -171,6 +278,6 @@ Para um processo de longa duração no host (um servidor de API, um servidor de 
 keyholder-mcp exec -e UPSTREAM_BEARER='{{vault://my-project/prod/API_KEY}}' -- ./server --port 8080
 ```
 
-`UPSTREAM_BEARER` é a variável que o seu serviço lê. O template é resolvido no cofre quando o processo inicia e vai só para o ambiente dele. Nada é escrito em disco, nada passa por argumento ou shell, e `BAO_*`, `VAULT_*`, `KEYHOLDER_*` nunca chegam ao filho. Sinais são encaminhados; o código de saída é o do filho; leases `bao://` são revogados quando ele termina. Valem os mesmos `BAO_ADDR`, `BAO_WRAPPING_TOKEN` (ou `BAO_TOKEN`), `KEYHOLDER_SCOPE` e `KEYHOLDER_DYNAMIC`.
+`UPSTREAM_BEARER` é a variável que o seu serviço lê. O template é resolvido no cofre quando o processo inicia e vai só para o ambiente dele. Nada é escrito em disco, nada passa por argumento ou shell, e `BAO_*`, `VAULT_*`, `KEYHOLDER_*` nunca chegam ao filho. Sinais são encaminhados; o código de saída é o do filho; leases `bao://` são revogados quando ele termina. Valem os mesmos `BAO_ADDR`, `BAO_WRAPPING_TOKEN` (ou `BAO_TOKEN`), `KEYHOLDER_SCOPE` e `KEYHOLDER_DYNAMIC`. Uma referência `kh://` é recusada: ela pertence à sessão MCP que a recebeu, e o `exec` é outro processo, com outra sessão.
 
 Limites, ditos claramente: o valor vive na memória do processo e pode ser lido por qualquer processo do mesmo usuário do sistema (por exemplo via `/proc`). Repassá-lo a `docker run -e` o coloca no `docker inspect`; rode o serviço nativamente, ou dê ao container o mecanismo de arquivo de token.

@@ -1,6 +1,6 @@
 # Shared helpers for the executable tutorials. Sourced by each run.sh.
 #
-# Requirements on the host: bash, go (or prebuilt binaries in KH_BIN_DIR),
+# Requirements on the host: bash, cargo (or prebuilt binaries in KH_BIN_DIR),
 # bao (OpenBao CLI), curl and python3 (openssl for the server tutorial).
 # Nothing touches a real vault: every run starts its own OpenBao on
 # 127.0.0.1:18200 (a dev server in memory, or the server tutorial's own server
@@ -19,6 +19,10 @@ unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY all_proxy 
 # No cloud credentials or settings from the host: the cloud tutorial gives
 # the commands only what Keyholder injects.
 for v in $(compgen -e | grep -E '^(AWS_|CLOUDSDK_|GOOGLE_)' || true); do unset "$v"; done
+# The chat client gives its MCP servers and hooks the project directory, and
+# a /kh line finds its session by it. A directory of this run's own keeps the
+# tutorial apart from any real session on this machine.
+export CLAUDE_PROJECT_DIR="$WORK"
 ROOT_TOKEN="root-dev"   # dev server root token: fake, local, in memory
 PIDS=()
 VAULT_ARGS=()
@@ -42,8 +46,8 @@ binaries() {
   if [ -n "${KH_BIN_DIR:-}" ]; then
     BIN="$KH_BIN_DIR"
   else
-    BIN="$WORK/bin"; mkdir -p "$BIN"
-    (cd "$ROOT" && go build -o "$BIN/keyholder-mcp" ./cmd/keyholder-mcp && go build -o "$BIN/khcall" ./cmd/khcall)
+    (cd "$ROOT" && cargo build --quiet --locked --bins)
+    BIN="$ROOT/target/debug"
   fi
   export PATH="$BIN:$PATH"
 }
@@ -108,7 +112,9 @@ normalize() {
     -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[+-][0-9:]+)/<time>/g' \
     -e 's/vault-token-([A-Za-z0-9_-]+)-[0-9]{9,}-[A-Za-z0-9]+/vault-token-\1-<id>/g' \
     -e 's/"UserId": "[A-Za-z0-9]+"/"UserId": "<id>"/g' \
-    -e 's#(pki/issue/[A-Za-z0-9_-]+/)[A-Za-z0-9]+#\1<id>#g'
+    -e 's#(pki/issue/[A-Za-z0-9_-]+/)[A-Za-z0-9]+#\1<id>#g' \
+    -e 's#kh://[a-z0-9]{8}#kh://<id>#g' \
+    -e 's/"expires_in_seconds": [0-9]+/"expires_in_seconds": <seconds>/g'
 }
 
 # step <case> <title>: starts a case file in out/.

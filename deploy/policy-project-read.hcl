@@ -22,3 +22,14 @@ path "secret/metadata/my-project/*" {
 path "auth/token/lookup-self" {
   capabilities = ["read"]
 }
+
+# A value the user hands over in the chat (/kh) is kept in the session
+# token's own cubbyhole, which no other token can read. OpenBao's "default"
+# policy already grants this; it is only needed here when the token is
+# created with -no-default-policy.
+path "cubbyhole/keyholder" {
+  capabilities = ["list"]
+}
+path "cubbyhole/keyholder/*" {
+  capabilities = ["create", "update", "read", "delete"]
+}

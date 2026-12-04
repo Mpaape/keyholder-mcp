@@ -11,7 +11,7 @@ Checked on 2026-10-14 against each project's README. "Not documented" means the 
 | Maintainer | [Mpaape](https://github.com/Mpaape/keyholder-mcp) | [Cloud Temple](https://github.com/Cloud-Temple/mcp-vault) | [Knuckles Team](https://github.com/Knuckles-Team/openbao-mcp) | [HashiCorp](https://github.com/hashicorp/vault-mcp-server) |
 | Backend | OpenBao | OpenBao, embedded | OpenBao | HashiCorp Vault |
 | License | MIT | Apache-2.0 | MIT | MPL-2.0 |
-| Language | Go | Python | Python | Go |
+| Language | Rust | Python | Python | Go |
 | Model receives secret values | <span class="kh-yes">Never: no tool reads a value</span> | <span class="kh-no">Yes</span> (1) | <span class="kh-no">Has `openbao_read_secret`</span> (2) | <span class="kh-no">Yes</span> (3) |
 | Value injected when a command runs | <span class="kh-yes">Yes</span> | <span class="kh-unk">Not documented</span> | <span class="kh-unk">Not documented</span> | <span class="kh-unk">Not documented</span> |
 | Output masked | <span class="kh-yes">Yes, every resolved value</span> | <span class="kh-unk">Not documented</span> | <span class="kh-unk">Not documented</span> | <span class="kh-unk">Not documented</span> |

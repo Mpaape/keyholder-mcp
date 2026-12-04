@@ -1,0 +1,22 @@
+# A temporary value lasts KEYHOLDER_TEMP_TTL (here 3 seconds), then it is gone
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall '+typed=/kh pw-fake-typed-in-the-chat' +wait=5s keyholder_run '{"command":"curl","args":["-sS","-H","Authorization: Bearer {{kh://LAST}}","http://127.0.0.1:18080/"]}' keyholder_list
+### typed in the chat
+Keyholder kept the value in the vault as {{kh://<id>}} (expires in 3s). It was not sent to the model. Now tell the agent what to do with it, by that reference.
+### keyholder_run
+error: kh://<id>: this temporary value expired; the user must give it again with /kh
+### keyholder_list
+{
+  "entries": [
+    {
+      "ref": "vault://my-project/dev/API_TOKEN",
+      "version": 1
+    }
+  ],
+  "note": "Use {{vault://path/KEY}} in the args, env or files of keyholder_run.",
+  "scope": "my-project"
+}
+--- stderr
+<timestamp> audit stash ref=kh://<id> ttl=3s
+<timestamp> audit cmd="curl" refs=[] exit=0 dur=<duration> status=error: kh://<id>: this temporary value expired; the user must give it again with /kh
+exit_code=1
