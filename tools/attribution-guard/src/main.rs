@@ -1,36 +1,44 @@
-//! Keeps AI attribution out of the repository's GitHub content.
+//! Keeps AI attribution out of the repository: out of commit messages, and
+//! out of the issues, pull requests and comments on GitHub.
 //!
-//! Run by `.github/workflows/attribution.yml`:
+//! ```text
+//! attribution-guard commit-msg <message file>   the git commit-msg hook
+//! attribution-guard claude-hook                 a Claude Code PreToolUse hook (Bash)
+//! attribution-guard                             the GitHub workflow (feature "github")
+//! ```
 //!
-//! - `issues`, `issue_comment`, `pull_request_target`: removes attribution
-//!   lines and footers from the body that triggered the event, then saves it
-//!   back.
-//! - `pull_request_target`: fails when a commit message in the PR has an AI
-//!   trailer or footer (`scripts/attribution/patterns.txt`).
-//! - `workflow_dispatch`: cleans every issue, pull request and comment body.
-//!
-//! Bodies are data only: they are never executed or interpolated in a shell.
+//! The two local forms only read text and need no network, so they build
+//! without the HTTP client. What counts as attribution is in `patterns.txt`,
+//! compiled into the binary.
 
+#[cfg(feature = "github")]
+mod github;
+
+use std::io::Read;
 use std::process::ExitCode;
 use std::sync::LazyLock;
 
 use regex::Regex;
-use reqwest::Method;
-use reqwest::blocking::Client;
-use serde_json::{Value, json};
+use serde_json::Value;
 
-/// Where the patterns live, relative to the repository root the workflow
-/// runs in. Another path may be given as the first argument.
-const PATTERNS: &str = "scripts/attribution/patterns.txt";
+/// One case-insensitive expression per line.
+const PATTERNS: &str = include_str!("../patterns.txt");
+
+/// Compiles a pattern written in this tool. Each one is a constant that the
+/// tests exercise, so whether it compiles cannot depend on any input.
+#[allow(clippy::expect_used)]
+pub(crate) fn pattern(re: &str) -> Regex {
+    Regex::new(re).expect("a constant pattern of this tool")
+}
 
 /// Footer blocks some tools append, with the separator line before them.
 static FOOTER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\n*(?:-{3,}\s*\n)?\s*(?:🤖\s*)?_?Generated (?:with|by) \[Claude Code\]\([^)]*\)_?[^\n]*\s*$").unwrap()
+    pattern(
+        r"(?i)\n*(?:-{3,}\s*\n)?\s*(?:🤖\s*)?_?Generated (?:with|by) \[Claude Code\]\([^)]*\)_?[^\n]*\s*$",
+    )
 });
 
-/// One case-insensitive expression per line; `#` starts a comment. The file
-/// is shared with the grep-based git and editor hooks, whose syntax (POSIX
-/// classes included) this regex engine reads as it is.
+/// One case-insensitive expression per line; `#` starts a comment.
 fn load_patterns(text: &str) -> Result<Vec<Regex>, String> {
     text.lines()
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
@@ -40,13 +48,19 @@ fn load_patterns(text: &str) -> Result<Vec<Regex>, String> {
         .collect()
 }
 
+/// The patterns of this repository.
+fn patterns() -> Result<Vec<Regex>, String> {
+    load_patterns(PATTERNS)
+}
+
 fn matches(patterns: &[Regex], line: &str) -> bool {
     patterns.iter().any(|p| p.is_match(line))
 }
 
 /// The body without attribution footers and lines. A body with nothing to
 /// remove comes back byte for byte.
-fn clean(body: &str, patterns: &[Regex]) -> String {
+#[cfg_attr(not(any(test, feature = "github")), allow(dead_code))]
+pub(crate) fn clean(body: &str, patterns: &[Regex]) -> String {
     let mut out = body.to_owned();
     loop {
         let next = FOOTER.replace(&out, "").into_owned();
@@ -73,225 +87,119 @@ fn clean(body: &str, patterns: &[Regex]) -> String {
     }
 }
 
-/// The lines of a commit message that carry attribution.
-fn attribution_lines<'a>(message: &'a str, patterns: &[Regex]) -> Vec<&'a str> {
+/// The lines of a text that carry attribution.
+pub(crate) fn attribution_lines<'a>(message: &'a str, patterns: &[Regex]) -> Vec<&'a str> {
     message
         .split('\n')
         .filter(|l| matches(patterns, l))
         .collect()
 }
 
-/// The `rel="next"` target of a `Link` header.
-fn next_link(link: &str) -> Option<String> {
-    static NEXT: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#"<([^>]+)>;\s*rel="next""#).unwrap());
-    NEXT.captures(link).map(|c| c[1].to_owned())
-}
-
-struct GitHub {
-    http: Client,
-    api: String,
-    repo: String,
-    token: String,
-}
-
-impl GitHub {
-    /// One API call. Returns the JSON body and the `Link` header.
-    fn call(
-        &self,
-        method: Method,
-        path: &str,
-        payload: Option<&Value>,
-    ) -> Result<(Value, String), String> {
-        let url = if path.starts_with("http") {
-            path.to_owned()
-        } else {
-            format!("{}{path}", self.api)
-        };
-        let mut req = self
-            .http
-            .request(method.clone(), &url)
-            .bearer_auth(&self.token)
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28");
-        if let Some(payload) = payload {
-            req = req.json(payload);
-        }
-        let resp = req
-            .send()
-            .and_then(|r| r.error_for_status())
-            .map_err(|e| format!("{method} {url}: {}", e.without_url()))?;
-        let link = resp
-            .headers()
-            .get("link")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default()
-            .to_owned();
-        let body = resp
-            .text()
-            .map_err(|e| format!("{method} {url}: {}", e.without_url()))?;
-        Ok((serde_json::from_str(&body).unwrap_or(Value::Null), link))
+/// The git `commit-msg` hook: `Ok(false)` when the message carries
+/// attribution. Lines git treats as comments are not part of the message.
+fn commit_msg(path: &str) -> Result<bool, String> {
+    let message = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    let message: String = message
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let hits = attribution_lines(&message, &patterns()?);
+    if hits.is_empty() {
+        return Ok(true);
     }
-
-    /// Every item of a paginated listing.
-    fn paged(&self, path: &str) -> Result<Vec<Value>, String> {
-        let sep = if path.contains('?') { '&' } else { '?' };
-        let mut url = Some(format!("{}{path}{sep}per_page=100", self.api));
-        let mut items = Vec::new();
-        while let Some(page) = url {
-            let (body, link) = self.call(Method::GET, &page, None)?;
-            items.extend(body.as_array().cloned().unwrap_or_default());
-            url = next_link(&link);
-        }
-        Ok(items)
+    eprintln!("commit-msg: AI attribution is not allowed in this repository:");
+    for hit in hits {
+        eprintln!("  {hit}");
     }
+    Ok(false)
 }
 
-struct Guard {
-    github: GitHub,
-    patterns: Vec<Regex>,
-    /// Bodies that could not be saved. A failed update is recorded, not
-    /// fatal, so a sweep keeps going; the job fails at the end.
-    failures: Vec<String>,
-}
+/// Commands that publish text: a commit or tag message, or a body sent
+/// through the GitHub CLI.
+const PUBLISHING: [&str; 6] = [
+    "git commit",
+    "git tag",
+    "gh pr",
+    "gh issue",
+    "gh api",
+    "gh release",
+];
 
-impl Guard {
-    /// Saves the cleaned body, if cleaning changed it.
-    fn fix(&mut self, kind: &str, url: &str, body: Option<&str>) {
-        let Some(body) = body.filter(|b| !b.is_empty()) else {
-            return;
-        };
-        let cleaned = clean(body, &self.patterns);
-        if cleaned == body {
-            return;
-        }
-        match self
-            .github
-            .call(Method::PATCH, url, Some(&json!({ "body": cleaned })))
+/// Options that name a file whose content becomes the message or the body.
+static BODY_FILE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?:-F|--file|--body-file|--input|--notes-file)[= ]+([^ ;&|]+)"));
+
+/// The attribution lines a shell command would publish: in its own text, or
+/// in a file it passes as a message or body. Empty for any other command.
+fn published_attribution(command: &str, patterns: &[Regex]) -> Vec<String> {
+    if !PUBLISHING.iter().any(|p| command.contains(p)) {
+        return Vec::new();
+    }
+    let mut text = command.to_owned();
+    for file in BODY_FILE.captures_iter(command) {
+        if let Some(path) = file.get(1)
+            && let Ok(content) = std::fs::read_to_string(path.as_str())
         {
-            Ok(_) => println!("cleaned {kind}: {url}"),
-            Err(e) => {
-                println!("::error title=Could not clean {kind}::{e}");
-                self.failures.push(url.to_owned());
-            }
+            text.push('\n');
+            text.push_str(&content);
         }
     }
-
-    /// Whether every commit of the pull request is free of attribution.
-    fn check_commits(&self, number: u64) -> Result<bool, String> {
-        let mut clean = true;
-        for commit in self.github.paged(&format!(
-            "/repos/{}/pulls/{number}/commits",
-            self.github.repo
-        ))? {
-            let sha: String = commit["sha"]
-                .as_str()
-                .unwrap_or_default()
-                .chars()
-                .take(7)
-                .collect();
-            for hit in attribution_lines(
-                commit["commit"]["message"].as_str().unwrap_or_default(),
-                &self.patterns,
-            ) {
-                println!(
-                    "::error title=AI attribution in commit {sha}::{}",
-                    hit.trim()
-                );
-                clean = false;
-            }
-        }
-        Ok(clean)
-    }
-
-    fn run(&mut self, event: &str, ev: &Value) -> Result<bool, String> {
-        let repo = self.github.repo.clone();
-        let mut ok = true;
-        match event {
-            "issues" => self.fix(
-                "issue",
-                ev["issue"]["url"].as_str().unwrap_or_default(),
-                ev["issue"]["body"].as_str(),
-            ),
-            "issue_comment" => self.fix(
-                "comment",
-                ev["comment"]["url"].as_str().unwrap_or_default(),
-                ev["comment"]["body"].as_str(),
-            ),
-            "pull_request_target" => {
-                let pr = &ev["pull_request"];
-                let number = pr["number"]
-                    .as_u64()
-                    .ok_or("the event has no pull request number")?;
-                self.fix(
-                    "pull request",
-                    &format!("/repos/{repo}/issues/{number}"),
-                    pr["body"].as_str(),
-                );
-                ok = self.check_commits(number)?;
-            }
-            "workflow_dispatch" => {
-                for item in self
-                    .github
-                    .paged(&format!("/repos/{repo}/issues?state=all"))?
-                {
-                    self.fix(
-                        "issue/pr",
-                        item["url"].as_str().unwrap_or_default(),
-                        item["body"].as_str(),
-                    );
-                }
-                for comment in self
-                    .github
-                    .paged(&format!("/repos/{repo}/issues/comments"))?
-                {
-                    self.fix(
-                        "comment",
-                        comment["url"].as_str().unwrap_or_default(),
-                        comment["body"].as_str(),
-                    );
-                }
-            }
-            _ => {}
-        }
-        Ok(ok && self.failures.is_empty())
-    }
+    attribution_lines(&text, patterns)
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
 }
 
-fn main_inner() -> Result<bool, String> {
-    let var = |name: &str| std::env::var(name).map_err(|_| format!("{name} is not set"));
-    let patterns_path = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| PATTERNS.to_owned());
-    let patterns = load_patterns(
-        &std::fs::read_to_string(&patterns_path).map_err(|e| format!("{patterns_path}: {e}"))?,
-    )?;
-    let event_path = var("GITHUB_EVENT_PATH")?;
-    let ev: Value = serde_json::from_str(
-        &std::fs::read_to_string(&event_path).map_err(|e| format!("{event_path}: {e}"))?,
-    )
-    .map_err(|e| format!("{event_path}: {e}"))?;
-    let github = GitHub {
-        http: Client::builder()
-            .user_agent("keyholder-mcp-attribution-guard")
-            .build()
-            .map_err(|e| e.to_string())?,
-        api: std::env::var("GITHUB_API_URL").unwrap_or_else(|_| "https://api.github.com".into()),
-        repo: var("GITHUB_REPOSITORY")?,
-        token: var("GITHUB_TOKEN")?,
-    };
-    Guard {
-        github,
-        patterns,
-        failures: Vec::new(),
+/// The Claude Code PreToolUse hook for Bash: reads the tool call from stdin
+/// and refuses a command that would publish attribution. `Ok(false)` blocks.
+fn claude_hook() -> Result<bool, String> {
+    let mut input = String::new();
+    std::io::stdin()
+        .read_to_string(&mut input)
+        .map_err(|e| format!("read the hook input: {e}"))?;
+    // Anything that is not a Bash tool call is none of this hook's business.
+    let call: Value = serde_json::from_str(&input).unwrap_or(Value::Null);
+    let command = call["tool_input"]["command"].as_str().unwrap_or_default();
+    let hits = published_attribution(command, &patterns()?);
+    if hits.is_empty() {
+        return Ok(true);
     }
-    .run(&var("GITHUB_EVENT_NAME")?, &ev)
+    eprintln!("Blocked: AI attribution is not allowed in this repository. Remove it and retry:");
+    for hit in hits {
+        eprintln!("  {hit}");
+    }
+    Ok(false)
+}
+
+#[cfg(feature = "github")]
+fn workflow() -> Result<bool, String> {
+    github::run(patterns()?)
+}
+
+#[cfg(not(feature = "github"))]
+fn workflow() -> Result<bool, String> {
+    Err("built without the \"github\" feature; use commit-msg or claude-hook".into())
 }
 
 fn main() -> ExitCode {
-    match main_inner() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // The code that makes a hook refuse: git reads any failure, Claude Code
+    // blocks the tool call on 2.
+    let (outcome, refusal) = match args.as_slice() {
+        // Run as a hook file, git also passes the path of that file first.
+        ["commit-msg", .., message] => (commit_msg(message), 1),
+        ["claude-hook"] => (claude_hook(), 2),
+        [] => (workflow(), 1),
+        _ => {
+            eprintln!("usage: attribution-guard [commit-msg <message file> | claude-hook]");
+            return ExitCode::from(64);
+        }
+    };
+    match outcome {
         Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::FAILURE,
+        Ok(false) => ExitCode::from(refusal),
         Err(e) => {
             println!("::error title=Attribution guard::{e}");
             ExitCode::FAILURE
@@ -303,11 +211,18 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
-    /// The repository's own patterns: the guard and the grep-based hooks read
-    /// the same file, so it must compile here as it is.
     fn patterns() -> Vec<Regex> {
-        load_patterns(include_str!("../../../scripts/attribution/patterns.txt"))
-            .expect("patterns.txt compiles")
+        super::patterns().expect("patterns.txt compiles")
+    }
+
+    /// The texts below must not be attribution themselves where this file is
+    /// read as plain text, so the marker words are put together here.
+    fn footer(link: &str) -> String {
+        format!("Generated with [{} Code]({link})", "Claude")
+    }
+
+    fn trailer(who: &str) -> String {
+        format!("Co-authored-by: {who} <x@example.com>")
     }
 
     #[test]
@@ -325,45 +240,87 @@ mod tests {
     #[test]
     fn removes_footers_and_trailers() {
         let p = patterns();
-        let body = "Adds the thing.\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n";
-        assert_eq!(clean(body, &p), "Adds the thing.\n");
-        let body = "Adds the thing.\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nSigned-off-by: A Person <a@example.com>";
+        let body = format!(
+            "Adds the thing.\n\n---\n🤖 {}\n",
+            footer("https://example.com/code")
+        );
+        assert_eq!(clean(&body, &p), "Adds the thing.\n");
+        let body = format!(
+            "Adds the thing.\n\n{}\nSigned-off-by: A Person <a@example.com>",
+            trailer("Claude")
+        );
         assert_eq!(
-            clean(body, &p),
+            clean(&body, &p),
             "Adds the thing.\n\nSigned-off-by: A Person <a@example.com>\n"
         );
-        let body = "See https://claude.ai/code/session_0123 for context\nReal line";
-        assert_eq!(clean(body, &p), "Real line\n");
-        assert_eq!(clean("_Generated by [Claude Code](https://x)_", &p), "");
+        let body = format!(
+            "See https://{}/code/session_0123 for context\nReal line",
+            "claude.ai"
+        );
+        assert_eq!(clean(&body, &p), "Real line\n");
+        let body = format!("_{}_", footer("https://x").replace("with", "by"));
+        assert_eq!(clean(&body, &p), "");
     }
 
     #[test]
     fn finds_attribution_in_commit_messages() {
         let p = patterns();
-        let msg = "exec: audit after exit\n\nbody\n\n  co-authored-by: GitHub Copilot <x@y>\nClaude-Session: abc";
+        let copilot = format!("  {}", trailer("GitHub Copilot").to_lowercase());
+        let session = format!("{}-Session: abc", "Claude");
+        let msg = format!("exec: audit after exit\n\nbody\n\n{copilot}\n{session}");
         assert_eq!(
-            attribution_lines(msg, &p),
-            [
-                "  co-authored-by: GitHub Copilot <x@y>",
-                "Claude-Session: abc"
-            ]
+            attribution_lines(&msg, &p),
+            [copilot.as_str(), session.as_str()]
         );
+        assert!(attribution_lines(&format!("{}\nplain", trailer("A Person")), &p).is_empty());
+    }
+
+    #[test]
+    fn the_commit_hook_reads_the_message_without_its_comments() {
+        let dir = std::env::temp_dir().join(format!("kh-guard-msg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("MSG");
+        let path = file.to_str().unwrap();
+        std::fs::write(
+            &file,
+            format!("Adds the thing\n\n# {}\n", trailer("Claude")),
+        )
+        .unwrap();
         assert!(
-            attribution_lines("Co-authored-by: A Person <a@example.com>\nplain", &p).is_empty()
+            commit_msg(path).unwrap(),
+            "a commented line is not part of the message"
+        );
+        std::fs::write(&file, format!("Adds the thing\n\n{}\n", trailer("Claude"))).unwrap();
+        assert!(!commit_msg(path).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(
+            commit_msg(path).is_err(),
+            "a missing file is an error, not a pass"
         );
     }
 
     #[test]
-    fn follows_the_next_link() {
-        let link = r#"<https://api.github.com/x?page=2>; rel="next", <https://api.github.com/x?page=9>; rel="last""#;
-        assert_eq!(
-            next_link(link).as_deref(),
-            Some("https://api.github.com/x?page=2")
-        );
-        assert_eq!(
-            next_link(r#"<https://api.github.com/x?page=1>; rel="prev""#),
-            None
-        );
-        assert_eq!(next_link(""), None);
+    fn only_publishing_commands_are_checked() {
+        let p = patterns();
+        let trailer = trailer("Claude");
+        assert!(published_attribution(&format!("echo '{trailer}'"), &p).is_empty());
+        let commit = format!("git {} -m 'x\n\n{trailer}'", "commit");
+        assert_eq!(published_attribution(&commit, &p).len(), 1);
+        let plain = format!("git {} -m 'plain message'", "commit");
+        assert!(published_attribution(&plain, &p).is_empty());
+    }
+
+    #[test]
+    fn a_body_file_is_read_too() {
+        let p = patterns();
+        let dir = std::env::temp_dir().join(format!("kh-guard-body-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("body.md");
+        std::fs::write(&file, format!("Summary\n\n{}\n", footer("https://x"))).unwrap();
+        for option in ["--body-file ", "--body-file=", "-F "] {
+            let command = format!("gh {} create --title x {option}{}", "pr", file.display());
+            assert_eq!(published_attribution(&command, &p).len(), 1, "{command}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

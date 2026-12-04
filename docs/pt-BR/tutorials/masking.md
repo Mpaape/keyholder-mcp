@@ -4,16 +4,16 @@
 
 Ao final você vai ver o mascaramento funcionar num valor que a API devolve, e ver exatamente onde ele deixa de funcionar.
 
-Cada comando e cada saída abaixo vêm de uma execução real, gravada em `demo/tutorials/masking/expected/` e conferida por `run.sh --check`. As saídas são do programa, em inglês.
+Cada comando e cada saída abaixo vêm de uma execução real, gravada em `demo/tutorials/masking/expected/` e conferida por `kh-tutorials check`. As saídas são do programa, em inglês.
 
 ## Como rodar
 
 ```bash
-bash demo/tutorials/masking/run.sh all
-bash demo/tutorials/masking/run.sh --check
+cargo run -p kh-tutorials -- run masking
+cargo run -p kh-tutorials -- check masking
 ```
 
-Script: [`demo/tutorials/masking/run.sh`](https://github.com/Mpaape/keyholder-mcp/blob/main/demo/tutorials/masking/run.sh).
+Fonte: [`tools/tutorials/src/tutorials/masking.rs`](https://github.com/Mpaape/keyholder-mcp/blob/main/tools/tutorials/src/tutorials/masking.rs).
 
 ## 1. Um valor refletido é mascarado
 

@@ -823,6 +823,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kh-tutorials"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "getrandom 0.3.4",
+ "rcgen",
+ "regex",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

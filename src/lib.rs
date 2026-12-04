@@ -11,19 +11,6 @@
 //! - [`stash`] and [`inbox`]: a value typed in the chat (`/kh`) reaches the
 //!   session without passing through the model
 
-// No panic on a request path: these are errors outside tests, and an
-// exception has to say why it holds for every input.
-#![cfg_attr(
-    not(test),
-    deny(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::unreachable,
-        clippy::todo
-    )
-)]
-
 pub mod bao;
 pub mod clock;
 pub mod config;

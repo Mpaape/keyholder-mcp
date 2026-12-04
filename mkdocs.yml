@@ -47,7 +47,7 @@ markdown_extensions:
   - pymdownx.tabbed:
       alternate_style: true
   # Tutorial outputs are included from demo/tutorials/*/expected/, the files
-  # that run.sh --check compares against a real run. check_paths fails the
+  # that kh-tutorials check compares against a real run. check_paths fails the
   # build when an included file is missing.
   - pymdownx.snippets:
       base_path: ["."]

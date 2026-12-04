@@ -1,6 +1,6 @@
 # Tutorials
 
-Every tutorial is **executable**. Its commands are `demo/tutorials/<tutorial>/run.sh`, each case writes the real output of the last run to `out/`, and `run.sh --check` compares `out/` with `expected/`. The outputs on these pages are included straight from `expected/` when the site is built, so they cannot drift from what the code does. CI runs every tutorial and the check on each change.
+Every tutorial is **executable**. Each one is a Rust module in `tools/tutorials/src/tutorials/`, run by `kh-tutorials`: every case writes the real output of the last run to `demo/tutorials/<tutorial>/out/`, and `kh-tutorials check` compares `out/` with `expected/`. The outputs on these pages are included straight from `expected/` when the site is built, so they cannot drift from what the code does. CI runs every tutorial and the check on each change.
 
 Values that change between runs are shown by their shape: `<timestamp>`, `<duration>`, `<ttl>`, `<time>`, `<id>`, `<seconds>`, and `<wrapped token>` for the token that is never printed.
 
@@ -16,12 +16,14 @@ Values that change between runs are shown by their shape: `<timestamp>`, `<durat
 
 ## Running them
 
-You need `bash`, `cargo` (or prebuilt binaries in `KH_BIN_DIR`), `bao` (OpenBao CLI), `curl` and `python3` (the tutorials' local echo HTTP server and their JSON one-liners); the cloud tutorial also needs `aws`, `gcloud`, [moto](https://github.com/getmoto/moto) and the OpenBao AWS plugin (see its page), and the persistent vault tutorial needs `openssl`. Nothing touches a real vault: each run starts its own OpenBao on `127.0.0.1:18200` (a dev server in memory, or for the persistent vault a server whose data lives in a temporary directory), with fake secrets, and stops it on exit.
+You need `cargo`, `bao` (OpenBao CLI) and `curl`. The masking tutorial also needs `python3`, the interpreter it allows on purpose to show the limit, and the cloud tutorial needs `aws`, `gcloud`, [moto](https://github.com/getmoto/moto) and the OpenBao AWS plugin (see its page). The local API the tutorials call and the certificates of the persistent vault tutorial are made by `kh-tutorials` itself. Nothing touches a real vault: each run starts its own OpenBao on `127.0.0.1:18200` (a dev server in memory, or for the persistent vault a server whose data lives in a temporary directory), with fake secrets, and stops it on exit.
 
 ```bash
-bash demo/tutorials/quickstart/run.sh all       # every case; writes out/
-bash demo/tutorials/quickstart/run.sh --check   # compares out/ with expected/
-bash demo/tutorials/quickstart/run.sh 03-run    # a single case
+cargo run -p kh-tutorials -- list                      # the tutorials
+cargo run -p kh-tutorials -- run quickstart            # every case; writes out/
+cargo run -p kh-tutorials -- check quickstart          # compares out/ with expected/
+cargo run -p kh-tutorials -- run quickstart 03-run     # a single case
+cargo run -p kh-tutorials -- test all                  # run and check every tutorial
 ```
 
 `KH_BIN_DIR=<dir>` uses prebuilt `keyholder-mcp` and `khcall` instead of building them.

@@ -23,6 +23,9 @@
 - CI check names: `test (ubuntu-latest)`, `test (windows-latest)` and `test (macos-latest)` (were `go test (...)`). The job runs `cargo fmt --check`, Clippy with warnings as errors, `cargo test` and `cargo build`.
 - `release.yml` builds each platform on a runner of that system and fails when the version in `Cargo.toml` differs from the release version. The actions the workflows use are pinned to a commit.
 - The attribution guard is a Rust tool, `tools/attribution-guard/`, in place of `scripts/attribution/guard.py`.
+- The executable tutorials are Rust: `kh-tutorials` (`tools/tutorials/`) replaces `demo/tutorials/lib.sh` and every `run.sh`. `cargo run -p kh-tutorials -- test all` runs and checks them; `accept <name>` records a new output. The recorded outputs did not change. The local API the tutorials call and the certificates of the persistent vault tutorial are made by the tool itself, so `python3` (except as the interpreter the masking tutorial allows on purpose) and `openssl` are no longer needed.
+- The git `commit-msg` hook and the Claude Code hook are the attribution guard itself (`attribution-guard commit-msg`, `attribution-guard claude-hook`), in place of two shell scripts. Its patterns moved to `tools/attribution-guard/patterns.txt` and are compiled in; the GitHub side is behind the `github` feature.
+- `unwrap`, `expect` and `panic!` outside tests are denied for every crate of the workspace (`[workspace.lints]`), not only for the library.
 - The AurumCode gate no longer runs the `govet` scanner, which was for Go only. Clippy runs in the `test` job, with warnings as errors, before the gate. The `analysis/hardcoded-secret` exception covered the Go vault client and is gone with that file; the Rust code needs none.
 
 ### Fixed

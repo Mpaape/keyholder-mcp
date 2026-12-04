@@ -11,7 +11,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/no-ai-attribution.sh"
+            "command": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo run --quiet --locked --manifest-path \"$CLAUDE_PROJECT_DIR/Cargo.toml\" -p attribution-guard -- claude-hook"
           }
         ]
       }
