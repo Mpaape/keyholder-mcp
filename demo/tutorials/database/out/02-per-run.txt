@@ -1,0 +1,54 @@
+# A database user made for one run, and gone after it
+
+$ bao secrets enable database
+Success! Enabled the database secrets engine at: database/
+exit_code=0
+
+$ bao write database/config/app plugin_name=postgresql-database-plugin allowed_roles=readonly connection_url=postgresql://{{username}}:{{password}}@127.0.0.1:5432/app username=postgres password=<administrator password>
+Success! Data written to: database/config/app
+exit_code=0
+
+$ bao write database/roles/readonly db_name=app default_ttl=10m max_ttl=1h creation_statements=CREATE ROLE "{{name}}" LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}'
+Success! Data written to: database/roles/readonly
+exit_code=0
+
+Users made by the engine that exist in the database before the run: 0
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_list keyholder_run '{"command":"psql","args":["--host=127.0.0.1","--dbname=app","--tuples-only","--no-align","--command","select current_user"],"env":{"PGUSER":"{{bao://database/creds/readonly#username}}","PGPASSWORD":"{{bao://database/creds/readonly#password}}"}}'
+### keyholder_list
+{
+  "dynamic": [
+    {
+      "path": "database/creds/readonly",
+      "use": "{{bao://database/creds/readonly#username}} and {{bao://database/creds/readonly#password}}"
+    }
+  ],
+  "entries": [
+    {
+      "ref": "vault://my-project/db/PASSWORD",
+      "version": 1
+    }
+  ],
+  "note": "Use {{vault://path/KEY}} in the args, env or files of keyholder_run. Dynamic paths are read when the command runs and revoked after it; use them through credentials or {{bao://path#field}}.",
+  "scope": "my-project"
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "notes": [
+    "revoked 1 dynamic credential lease(s) after the run"
+  ],
+  "refs_used": [
+    "bao://database/creds/readonly#password",
+    "bao://database/creds/readonly#username"
+  ],
+  "stderr": "",
+  "stdout": "[hidden:bao://database/creds/readonly#username]\n"
+}
+--- stderr
+<timestamp> audit cmd="psql" refs=[bao://database/creds/readonly#password bao://database/creds/readonly#username] exit=0 dur=<duration> status=ok
+exit_code=0
+
+Users made by the engine that exist in the database after the run: 0
+
+psql printed the user it was logged in as: one OpenBao made for this run, shown by its reference. Keyholder revoked the lease when psql exited, and OpenBao dropped the user.

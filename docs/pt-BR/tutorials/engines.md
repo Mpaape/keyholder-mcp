@@ -33,4 +33,4 @@ O engine PKI emite um certificado quando alguém pede, para o nome do pedido. Os
 
 ## Outros engines
 
-Qualquer caminho de um engine funciona do mesmo jeito depois de entrar em `KEYHOLDER_DYNAMIC`: um usuário de banco criado para a execução (`{{bao://database/creds/readonly#username}}` e `#password`), uma chave SSH assinada (`{{bao://ssh/sign/deploy?public_key=...#signed_key}}`), credenciais de nuvem ([Credenciais de nuvem](cloud.md)). Só os dois acima, e o engine da AWS no tutorial de nuvem, rodam no CI deste projeto. A sintaxe está em [Configuração](../configuration.md#credenciais-dinamicas).
+Qualquer caminho de um engine funciona do mesmo jeito depois de entrar em `KEYHOLDER_DYNAMIC`: um usuário de banco criado para a execução (`{{bao://database/creds/readonly#username}}` e `#password`, mostrado contra um PostgreSQL real em [Senhas de banco de dados](database.md)), uma chave SSH assinada (`{{bao://ssh/sign/deploy?public_key=...#signed_key}}`), credenciais de nuvem ([Credenciais de nuvem](cloud.md)). A linha de SSH é a única dessas que não roda no CI deste projeto. A sintaxe está em [Configuração](../configuration.md#credenciais-dinamicas).

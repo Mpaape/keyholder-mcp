@@ -1,0 +1,28 @@
+# A stored database password reaches psql in a variable
+
+$ bao kv put -mount=secret my-project/db PASSWORD=pw-fake-db-app
+====== Secret Path ======
+secret/data/my-project/db
+
+======= Metadata =======
+Key                Value
+---                -----
+created_time       <time>
+custom_metadata    <nil>
+deletion_time      n/a
+destroyed          false
+version            1
+exit_code=0
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"psql","args":["--host=127.0.0.1","--username=app","--dbname=app","--tuples-only","--no-align","--command","select current_user"],"env":{"PGPASSWORD":"{{vault://my-project/db/PASSWORD}}"}}'
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/db/PASSWORD"
+  ],
+  "stderr": "",
+  "stdout": "app\n"
+}
+--- stderr
+<timestamp> audit cmd="psql" refs=[vault://my-project/db/PASSWORD] exit=0 dur=<duration> status=ok
+exit_code=0

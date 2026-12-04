@@ -33,4 +33,4 @@ The PKI engine issues a certificate when asked, for the name in the request. Par
 
 ## Other engines
 
-Any path of an engine works the same way once it is in `KEYHOLDER_DYNAMIC`: a database user made for the run (`{{bao://database/creds/readonly#username}}` and `#password`), a signed SSH key (`{{bao://ssh/sign/deploy?public_key=...#signed_key}}`), cloud credentials ([Cloud credentials](cloud.md)). Only the two above, and the AWS engine in the cloud tutorial, are run in this project's CI. The syntax is in [Configuration](../configuration.md#dynamic-credentials).
+Any path of an engine works the same way once it is in `KEYHOLDER_DYNAMIC`: a database user made for the run (`{{bao://database/creds/readonly#username}}` and `#password`, shown against a real PostgreSQL in [Database passwords](database.md)), a signed SSH key (`{{bao://ssh/sign/deploy?public_key=...#signed_key}}`), cloud credentials ([Cloud credentials](cloud.md)). The SSH line is the only one of these not run in this project's CI. The syntax is in [Configuration](../configuration.md#dynamic-credentials).
