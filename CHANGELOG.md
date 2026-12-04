@@ -19,8 +19,9 @@
 - `keyholder_run` hands a password to programs that ask for it instead of taking it as an argument:
     - `stdin`: text for the command's standard input (`docker login --password-stdin`, `sudo -S`, `su`);
     - `askpass`: the answer for a program that asks through a helper (ssh with a password or a key's passphrase, `sudo -A`, git). Keyholder is the helper for the length of the run. A list answers by a word of the question, for git over HTTPS (user, then password);
-    - `ssh_keys`: private keys loaded into an ssh-agent started for the run and stopped after it, so ssh, scp, rsync and git over SSH use a key that is never a file. Linux, macOS and WSL.
-- Logins tutorial (EN and pt-BR), run in CI against the real programs in a container: ssh by password and by key (plain and locked by a passphrase), sudo by askpass and by standard input, su, git over SSH, HTTP Basic.
+    - `ssh_keys`: private keys loaded into an ssh-agent started for the run and stopped after it, so ssh, scp, rsync and git over SSH use a key that is never a file. Linux, macOS and WSL;
+    - `prompts`: answers for a program that asks on its terminal and nowhere else. The command runs on a terminal of its own and the answer is typed when the question appears, and only after the program turned echo off. Linux, macOS and WSL.
+- Logins tutorial (EN and pt-BR), run in CI against the real programs in a container: ssh by password and by key (plain and locked by a passphrase), sudo by askpass and by standard input, su, git over SSH, HTTP Basic, and ssh asking on a terminal.
 - Masking also hides a value in base64 (alone or inside a longer text, as in an HTTP Basic header), hexadecimal, URL encoding and as a JSON string, and each line of a value of several lines, such as a private key. The masking tutorial shows base64 masked and a transformation that still escapes.
 
 ### Changed

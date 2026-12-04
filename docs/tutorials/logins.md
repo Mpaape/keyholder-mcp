@@ -11,6 +11,7 @@ Every command and output below comes from a real run, recorded in `demo/tutorial
 | through an askpass helper: ssh (password or key passphrase), `sudo -A`, git | `askpass` |
 | on standard input: `sudo -S`, `su`, `docker login --password-stdin` | `stdin` |
 | for a private key: ssh, scp, rsync, git over SSH | `ssh_keys` |
+| on its terminal and nowhere else: ssh without a helper, `doas`, `passwd`, a database shell | `prompts` |
 | in a header or an argument: curl, most API clients | a placeholder in `args` |
 
 ## Run it
@@ -70,4 +71,12 @@ git starts ssh, and ssh asks the same helper. Over HTTPS git asks twice, for the
 
 ```text
 --8<-- "demo/tutorials/logins/expected/06-http-basic.txt"
+```
+
+## 7. A program that asks only on its terminal
+
+Some programs read a password from the terminal they run in and from nowhere else. With `prompts` the command gets a terminal of its own, and Keyholder types the answer when the question appears. Here ssh, with no askpass, asks on the terminal. The answer is typed only after the program has turned echo off, so it is not in the output; if a program asks with echo still on, nothing is typed and the run ends.
+
+```text
+--8<-- "demo/tutorials/logins/expected/07-terminal.txt"
 ```

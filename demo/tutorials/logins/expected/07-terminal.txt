@@ -1,0 +1,18 @@
+# A program that asks only on its terminal: the answer is typed when it asks
+
+Without askpass, ssh asks for the password on the terminal it runs in. With prompts the command gets a terminal of its own, and the answer is typed there when the question appears.
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"ssh","args":["-p","2222","-o","NumberOfPasswordPrompts=1","deploy@127.0.0.1","whoami"],"prompts":[{"prompt":"password:","answer":"{{vault://my-project/ssh/PASSWORD}}"}]}'
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/ssh/PASSWORD"
+  ],
+  "stderr": "",
+  "stdout": "\rdeploy@127.0.0.1's password: \ndeploy\n"
+}
+--- stderr
+<timestamp> audit cmd="ssh" refs=[vault://my-project/ssh/PASSWORD] exit=0 dur=<duration> status=ok
+exit_code=0
+
+The question is in the output; what was typed is not, because ssh had turned the terminal's echo off before reading. On a terminal stdout and stderr are one stream, returned as stdout.

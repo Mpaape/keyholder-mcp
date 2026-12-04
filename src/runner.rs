@@ -88,6 +88,10 @@ pub struct Request {
     /// Private keys for an ssh-agent that lives only as long as the run.
     #[serde(default)]
     pub ssh_keys: Vec<String>,
+    /// Answers for a program that asks on its terminal and nowhere else.
+    /// The command then runs on a terminal of its own.
+    #[serde(default)]
+    pub prompts: Vec<Answer>,
 }
 
 /// The `askpass` field: one answer for every question, or a list of answers
@@ -204,6 +208,8 @@ struct Prepared {
     args: Vec<String>,
     env: Vec<(String, String)>,
     stdin: Option<Vec<u8>>,
+    /// What to type when the command asks on its terminal.
+    prompts: Vec<pty::Prompt>,
     /// Stopped when dropped, before its socket goes with the directory.
     _agent: Option<agent::Agent>,
     /// Holds the temporary files; removed when dropped.
@@ -284,7 +290,12 @@ impl Runner {
         // The output is masked first and cut after: what is read goes a
         // little past the limit, so a value that starts before the cut is
         // still whole when the masker looks at it.
-        let ran = execute(&program, &prepared, timeout, limit + res.masker.longest()).await;
+        let capture = limit + res.masker.longest();
+        let ran = if prepared.prompts.is_empty() {
+            execute(&program, &prepared, timeout, capture).await
+        } else {
+            pty::run(&program, &prepared, timeout, capture).await
+        };
         let notes = res.finish().await;
         drop(prepared); // the temporary files hold resolved values
 
@@ -304,7 +315,7 @@ impl Runner {
             }
             // A system message, masked to be safe.
             Err(e) => Err(Failure {
-                error: Error::other(res.masker.mask(&format!("start {cmd:?}: {e}"))),
+                error: Error::other(res.masker.mask(&format!("run {cmd:?}: {e}"))),
                 refs_used: res.used,
             }),
         }
@@ -375,6 +386,24 @@ impl Runner {
             Some(template) => Some(res.expand(template).await?.into_bytes()),
             None => None,
         };
+        if stdin.is_some() && !req.prompts.is_empty() {
+            return Err(Error::other(
+                "prompts gives the command a terminal as its input; stdin cannot be given too",
+            ));
+        }
+        let mut prompts = Vec::with_capacity(req.prompts.len());
+        for entry in &req.prompts {
+            if entry.prompt.trim().is_empty() || refs::has_placeholder(&entry.prompt) {
+                return Err(Error::other(
+                    "prompts: each entry needs \"prompt\", a word of the question as the program prints it; a reference goes in \"answer\"",
+                ));
+            }
+            prompts.push(pty::Prompt {
+                word: entry.prompt.to_lowercase(),
+                sensitive: refs::has_placeholder(&entry.answer),
+                answer: res.expand(&entry.answer).await?,
+            });
+        }
         if let (Some(asked), Some(tmp)) = (&req.askpass, &dir) {
             let answers = self.answers(asked, res).await?;
             let program = match &self.helper_program {
@@ -403,6 +432,7 @@ impl Runner {
             args,
             env,
             stdin,
+            prompts,
             _agent: agent,
             _dir: dir,
         })
@@ -779,6 +809,7 @@ fn is_executable(path: &Path) -> bool {
 }
 
 mod agent;
+mod pty;
 
 #[cfg(test)]
 mod tests;
