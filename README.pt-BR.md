@@ -44,6 +44,8 @@ bao token create -policy=my-project-read -ttl=8h -explicit-max-ttl=8h -wrap-ttl=
 
 Depois cadastre o `keyholder-mcp` no seu cliente MCP com `BAO_ADDR`, `BAO_WRAPPING_TOKEN`, `KEYHOLDER_SCOPE=my-project` e `KEYHOLDER_ALLOW=curl`. Passo a passo: [Primeiros passos](https://mpaape.github.io/keyholder-mcp/pt-BR/getting-started/). Configuração no Claude Code, Cursor e Codex: [Clientes MCP](https://mpaape.github.io/keyholder-mcp/pt-BR/clients/).
 
+**Prefere o navegador?** `keyholder-mcp console` abre uma página local onde você entra no cofre (token, usuário e senha, LDAP ou AppRole), guarda os valores do projeto pelo nome e emite a sessão do agente com a configuração do seu cliente já preenchida. Veja [Console](https://mpaape.github.io/keyholder-mcp/pt-BR/console/).
+
 ## Entregar um segredo no chat
 
 Quando o agente precisa de um segredo que não está no cofre, não cole o valor na conversa. No Claude Code, digite `/kh pw-fake-typed-in-the-chat`: um hook de prompt guarda o valor no canto privado da sessão no cofre e bloqueia a linha, então o modelo nunca a recebe. O agente ganha uma referência `{{kh://<id>}}`, que funciona como qualquer outra e expira em uma hora. O hook, em `.claude/settings.json`:
@@ -108,6 +110,7 @@ Outros servidores MCP para OpenBao e Vault ([mcp-vault](https://github.com/Cloud
 | Página | Conteúdo |
 | --- | --- |
 | [Primeiros passos](https://mpaape.github.io/keyholder-mcp/pt-BR/getting-started/) | Do zero a um agente usando uma credencial |
+| [Console](https://mpaape.github.io/keyholder-mcp/pt-BR/console/) | A página no navegador para entrar, guardar valores e emitir sessões |
 | [Tutoriais](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/) | Início rápido, acesso temporário, proteções, mascaramento, entrega de um segredo no chat, logins (ssh, sudo, su, git), nuvem, cofre persistente; saídas reais |
 | [Cofre persistente](https://mpaape.github.io/keyholder-mcp/pt-BR/server/) | OpenBao com dados em disco, TLS e destrancamento, para segredos reais |
 | [Configuração](https://mpaape.github.io/keyholder-mcp/pt-BR/configuration/) | Cada variável, tool e campo |

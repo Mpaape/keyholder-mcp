@@ -1,0 +1,46 @@
+# Issue a session and start the agent with it
+
+browser> Issue the session: policy my-project-read, lasts 1h, commands curl
+page>    Done: Session issued: the token and the lines for your client are below.
+
+page> Your session is ready: export BAO_WRAPPING_TOKEN=<wrapped token>, and the configuration for Claude Code, Cursor and Codex.
+
+$ bao policy read my-project-read
+# Written by the Keyholder console: read and list secret/my-project.
+path "secret/data/my-project/*" {
+  capabilities = ["read"]
+}
+path "secret/metadata/my-project" {
+  capabilities = ["list"]
+}
+path "secret/metadata/my-project/*" {
+  capabilities = ["list", "read"]
+}
+exit_code=0
+
+$ BAO_WRAPPING_TOKEN=<from the console> khcall keyholder_list keyholder_run '{"command":"curl","args":["-sS","-H","Authorization: Bearer {{vault://my-project/dev/API_TOKEN}}","http://127.0.0.1:18080/"]}'
+### keyholder_list
+{
+  "entries": [
+    {
+      "ref": "vault://my-project/dev/API_TOKEN",
+      "version": 1
+    }
+  ],
+  "note": "Use {{vault://path/KEY}} in the args, env or files of keyholder_run.",
+  "scope": "my-project"
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/dev/API_TOKEN"
+  ],
+  "stderr": "",
+  "stdout": "api says: hello, caller with header Authorization: Bearer [hidden:vault://my-project/dev/API_TOKEN]\n"
+}
+--- stderr
+<timestamp> audit cmd="curl" refs=[vault://my-project/dev/API_TOKEN] exit=0 dur=<duration> status=ok
+exit_code=0
+
+Did the API receive the value typed into the console? yes

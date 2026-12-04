@@ -96,6 +96,7 @@ pub const SECTIONS: &[Section] = &[
         pages: &[
             page("index.md", "Home", "Início"),
             page("getting-started.md", "Getting started", "Começando"),
+            page("console.md", "Console", "Console"),
             page("clients.md", "MCP clients", "Clientes MCP"),
             page("server.md", "Persistent vault", "Cofre persistente"),
         ],
@@ -106,6 +107,7 @@ pub const SECTIONS: &[Section] = &[
         pages: &[
             page("tutorials/index.md", "All tutorials", "Todos os tutoriais"),
             page("tutorials/quickstart.md", "Quickstart", "Início rápido"),
+            page("tutorials/console.md", "The console", "O console"),
             page(
                 "tutorials/access.md",
                 "Temporary access",

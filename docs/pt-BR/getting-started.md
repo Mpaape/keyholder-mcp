@@ -44,6 +44,9 @@ Para uso real, rode um OpenBao persistente com TLS: [Cofre persistente](server.m
 
 ## 4. Guardar um segredo e uma política
 
+**Pelo navegador:** `keyholder-mcp console` faz os passos 4 e 5 numa página: entre (com `root-dev` nesta primeira vez), guarde o segredo e emita a sessão, com a configuração do seu cliente já preenchida. Veja [Console](console.md) e siga para o passo 7. Os passos abaixo fazem o mesmo com a linha de comando `bao`.
+
+
 Em outro terminal, como administrador do cofre:
 
 ```bash

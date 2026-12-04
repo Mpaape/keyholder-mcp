@@ -17,6 +17,8 @@ use crate::clock;
 use crate::error::{Error, Kind, Result};
 use crate::refs::{Ref, RefKind};
 
+mod admin;
+
 /// Wrapped, single-use token; preferred.
 pub const ENV_WRAPPING_TOKEN: &str = "BAO_WRAPPING_TOKEN";
 /// Plain token; accepted for local testing.
@@ -263,6 +265,36 @@ impl Client {
         }
         if let Some(body) = body {
             req = req.json(body);
+        }
+        let transport =
+            |e: reqwest::Error| CallError::Transport(unreachable(&self.addr, &e.without_url()));
+        let resp = req.send().await.map_err(transport)?;
+        let status = resp.status().as_u16();
+        let bytes = resp.bytes().await.map_err(transport)?;
+        Ok((
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        ))
+    }
+
+    /// A POST whose answer the vault wraps for `wrap_ttl`.
+    async fn send_wrapped(
+        &self,
+        path: &str,
+        body: &Value,
+        wrap_ttl: &str,
+    ) -> std::result::Result<(u16, Value), CallError> {
+        let mut req = self
+            .http
+            .post(format!("{}/v1/{path}", self.addr))
+            .header("X-Vault-Request", "true")
+            .header("X-Vault-Wrap-TTL", wrap_ttl)
+            .json(body);
+        if let Some(token) = &self.token {
+            req = req.header("X-Vault-Token", token);
+        }
+        if let Some(ns) = &self.namespace {
+            req = req.header("X-Vault-Namespace", ns);
         }
         let transport =
             |e: reqwest::Error| CallError::Transport(unreachable(&self.addr, &e.without_url()));

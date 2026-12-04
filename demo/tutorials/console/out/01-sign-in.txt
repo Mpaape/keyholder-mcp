@@ -1,0 +1,23 @@
+# Open the console and sign in with a user and password
+
+keyholder-mcp console prints the address to open; its key is exchanged for a cookie of this browser.
+
+$ keyholder-mcp console
+Keyholder console: http://127.0.0.1:18300/?k=<key>
+Open it in your browser. Ctrl-C stops the console and signs you out.
+
+Another browser, without the cookie, gets HTTP 403.
+
+browser> User and password: user ana, password <a wrong one>
+page>    Not done: log in (userpass): the vault refused the credentials
+
+browser> User and password: user ana, password <ana's password>
+page>    Done: Signed in.
+
+page> Where you are
+  Vault         http://127.0.0.1:18200
+  Version       2.7.1
+  State         unsealed
+  Signed in as  userpass-ana
+  Policies      default, project-admin
+  Project       secret/my-project
