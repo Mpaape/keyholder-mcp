@@ -381,10 +381,13 @@ const DECK_CSS: &str = "body.deck{scroll-snap-type:y mandatory;overflow-y:scroll
 mod tests {
     use super::*;
 
+    /// What the quickstart stores: fake, like every value of the tutorials.
+    const FAKE: &str = "tok-fake-not-a-real-secret";
+
     fn recorded() -> Recorded {
         Recorded {
             header: "Authorization: Bearer {{vault://my-project/dev/API_TOKEN}}".into(),
-            token: "tok-fake-not-a-real-secret".into(),
+            token: FAKE.into(),
             read_back: "api says: hello, caller with header Authorization: Bearer [hidden:vault://my-project/dev/API_TOKEN]".into(),
         }
     }
