@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 - 2026-12-04
+
+### Added
+
+- `keyholder-mcp console`: a page in your browser for what the person at the vault does. Sign in with a token, a user and password, LDAP or AppRole; keep and remove the project's values, listed by reference and never shown; issue the agent's session in one step (the project's read policy, an orphan token for the time you choose, so it outlives the console's sign-in, wrapped) with the configuration for Claude Code, Cursor and Codex filled in; and hand a value to a running agent, like `/kh`, from any client (Linux, macOS, WSL). It listens on 127.0.0.1 only, opens through an address with a key exchanged for a cookie of this run, refuses other host names and other origins, checks a token of this run on every form, and caches nothing. A token the console got by logging in is revoked at sign-out and when it stops; a token you typed is left as it was. Plain HTML forms, no script, English and Brazilian Portuguese.
+- Console tutorial (EN and pt-BR), run in CI against OpenBao: sign in with a user and password (a wrong one refused), AppRole and a token; keep and remove values; issue a session, sign out, and an agent then uses it; and every page searched for the passwords and values typed into it.
+
 ## 0.5.0 - 2026-12-04
 
 ### Added

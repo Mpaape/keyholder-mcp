@@ -2,7 +2,7 @@
 
 <p class="lede">Keyholder MCP is an <a href="https://modelcontextprotocol.io">MCP</a> server over <a href="https://openbao.org">OpenBao</a> or HashiCorp Vault, or over the password manager you already use. The agent writes a reference; Keyholder puts the real value into the command only when it runs, and hands the output back with the value masked. Access ends on its own.</p>
 
-<p class="actions"><a href="getting-started.md">Get started</a><a href="tutorials/index.md">Tutorials</a><a href="https://github.com/Mpaape/keyholder-mcp/releases">Download</a></p>
+<p class="actions"><a href="getting-started.md">Get started</a><a href="console.md">Console</a><a href="tutorials/index.md">Tutorials</a><a href="https://github.com/Mpaape/keyholder-mcp/releases">Download</a></p>
 
 <!-- kh:demo -->
 

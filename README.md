@@ -17,7 +17,7 @@ agent asks:   curl -H "Authorization: Bearer {{vault://my-project/dev/API_TOKEN}
 agent reads:  api says: hello, caller with header Authorization: Bearer [hidden:vault://my-project/dev/API_TOKEN]
 ```
 
-> Status: v0.5.0, all Rust. Tested end to end against OpenBao 2.7.1 and against the real programs (curl, ssh, sudo, su, git, the AWS CLI); every tutorial is a real, re-checked run.
+> Status: v0.6.0, all Rust, with a browser console. Tested end to end against OpenBao 2.7.1, HashiCorp Vault 2.2.2, PostgreSQL and the real programs (curl, ssh, sudo, su, git, pass, psql, the AWS CLI); every tutorial is a real, re-checked run.
 
 ## Tools
 
@@ -43,6 +43,8 @@ bao token create -policy=my-project-read -ttl=8h -explicit-max-ttl=8h -wrap-ttl=
 ```
 
 Then add `keyholder-mcp` to your MCP client with `BAO_ADDR`, `BAO_WRAPPING_TOKEN`, `KEYHOLDER_SCOPE=my-project` and `KEYHOLDER_ALLOW=curl`. Full walkthrough: [Getting started](https://mpaape.github.io/keyholder-mcp/getting-started/). Client setup for Claude Code, Cursor and Codex: [MCP clients](https://mpaape.github.io/keyholder-mcp/clients/).
+
+**Rather use the browser?** `keyholder-mcp console` opens a local page where you sign in to the vault (token, user and password, LDAP or AppRole), keep the project's values by name, and issue the agent's session with the configuration for your client filled in. See [Console](https://mpaape.github.io/keyholder-mcp/console/).
 
 ## Handing over a secret in the chat
 
@@ -108,7 +110,8 @@ Other MCP servers for OpenBao and Vault ([mcp-vault](https://github.com/Cloud-Te
 | Page | Content |
 | --- | --- |
 | [Getting started](https://mpaape.github.io/keyholder-mcp/getting-started/) | From zero to an agent using a credential |
-| [Tutorials](https://mpaape.github.io/keyholder-mcp/tutorials/) | Quickstart, temporary access, guardrails, masking, handing over a secret, logins (ssh, sudo, su, git), cloud, persistent vault; real outputs |
+| [Console](https://mpaape.github.io/keyholder-mcp/console/) | The page in your browser to sign in, keep values and issue sessions |
+| [Tutorials](https://mpaape.github.io/keyholder-mcp/tutorials/) | Quickstart, the console, temporary access, guardrails, masking, handing over a secret, logins (ssh, sudo, su, git), password managers, vault logins, engines, databases, HashiCorp Vault, cloud, persistent vault; real outputs |
 | [Persistent vault](https://mpaape.github.io/keyholder-mcp/server/) | OpenBao with data on disk, TLS and unsealing, for real secrets |
 | [Configuration](https://mpaape.github.io/keyholder-mcp/configuration/) | Every variable, tool and field |
 | [Security model](https://mpaape.github.io/keyholder-mcp/security/) | What is protected and what is not |

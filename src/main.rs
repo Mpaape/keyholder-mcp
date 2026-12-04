@@ -5,6 +5,7 @@
 //! keyholder-mcp                 the MCP server
 //! keyholder-mcp exec ...        a service with secrets in its environment
 //! keyholder-mcp stash [--hook]  hand a value to the session (/kh in the chat)
+//! keyholder-mcp console         a page in the browser to sign in, keep values and issue sessions
 //! keyholder-mcp --version
 //! ```
 //!
@@ -17,11 +18,12 @@ use keyholder_mcp::bao::{self, TOKEN_VARS};
 use keyholder_mcp::clock::log;
 use keyholder_mcp::config::Config;
 use keyholder_mcp::server::{Keyholder, VERSION};
-use keyholder_mcp::{askpass, exec, stash};
+use keyholder_mcp::{askpass, console, exec, stash};
 
 const USAGE: &str = "usage: keyholder-mcp [--version]
        keyholder-mcp exec [-e NAME=TEMPLATE]... -- command [args...]
        keyholder-mcp stash [--hook]
+       keyholder-mcp console [--port N] [--no-browser]
 
 With no arguments, serves MCP over stdio. Configuration comes from the
 environment: BAO_ADDR, BAO_WRAPPING_TOKEN, KEYHOLDER_SCOPE, KEYHOLDER_ALLOW.";
@@ -42,6 +44,19 @@ fn main() -> ExitCode {
                 .build()
             {
                 Ok(rt) => exit_code(rt.block_on(stash::run(&args[1..]))),
+                Err(e) => {
+                    log(format!("start runtime: {e}"));
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        // The person's own page: it signs in on its own.
+        Some("console") => {
+            return match tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(rt) => exit_code(rt.block_on(console::run(&args[1..]))),
                 Err(e) => {
                     log(format!("start runtime: {e}"));
                     ExitCode::FAILURE

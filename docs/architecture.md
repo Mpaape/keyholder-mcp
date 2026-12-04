@@ -85,10 +85,12 @@ One Rust crate. `src/main.rs` is the `keyholder-mcp` binary (the server, `exec` 
 
 | Path | Responsibility | Depends on |
 | --- | --- | --- |
-| `src/main.rs` | Picks the server, `exec`, `stash` or the askpass helper; reads the configuration; removes the token variables from its own environment | everything below |
+| `src/main.rs` | Picks the server, `exec`, `stash`, `console` or the askpass helper; reads the configuration; removes the token variables from its own environment | everything below |
 | `src/server.rs` | Opens the session, serves the three MCP tools, writes the audit line, wires the runner to the vault | `runner`, `bao`, `inbox`, `config`, `rmcp` |
 | `src/runner.rs` | Allow list, placeholder expansion, what the child gets (arguments, environment, files, standard input), exec without shell, environment filter, limits | `refs`, `mask`, `askpass` |
 | `src/runner/agent.rs` | An ssh-agent for one run, for `ssh_keys` | `ssh-agent`, `ssh-add` |
+| `src/console.rs` | `keyholder-mcp console`: the local page to sign in, keep values, issue sessions and hand a value over; its guards (loopback, launch key and cookie, host, origin, form token) | `bao`, `inbox`, `axum` |
+| `src/bao/admin.rs` | What only the console does with the person's token: write and remove values, write the read policy, issue a wrapped session token, sign out | `bao` |
 | `src/askpass.rs` | The answers of `askpass`, and the helper ssh, sudo and git run to get them | `serde_json` |
 | `src/provider.rs` | Stores outside the vault: runs the operator's command for an `ext://` reference | standard library |
 | `src/bao.rs` | OpenBao client: unwrap or log in, KV v2 read, listing, status, dynamic reads and writes with lease revocation, the session's temporary values, clean errors | `refs`, `reqwest` |

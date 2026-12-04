@@ -7,6 +7,7 @@ Valores que mudam entre execuções aparecem pela forma: `<timestamp>`, `<durati
 | Tutorial | Casos |
 | --- | --- |
 | [Início rápido](quickstart.md) | 1. o humano guarda um segredo e uma política; 2. o agente vê as tools, a sessão e os nomes; 3. o agente chama uma API com o token, mascarado; 4. um arquivo de credencial como argumento, via `{{file:VAR}}` |
+| [O console](console.md) | 1. entrar com usuário e senha, uma senha errada recusada; 2. guardar e remover valores, listados pela referência; 3. emitir uma sessão, sair, e um agente depois usa a sessão; 4. entrar com AppRole e com token, e nenhuma página mostra um valor |
 | [Acesso temporário](access.md) | 1. um token embrulhado abre uma sessão, reusar falha; 2. um token de 5 segundos expira no meio da sessão; 3. sem token o servidor explica e recusa; 4. a expiração revoga os leases que o token criou |
 | [Proteções](guardrails.md) | 1. só o escopo do projeto, mesmo com política ampla; 2. comando fora da lista, com caminho ou com placeholder; 3. variáveis reservadas; 4. o token do cofre nunca chega ao processo filho |
 | [Mascaramento e seu limite](masking.md) | 1. um valor refletido é mascarado; 2. o valor em base64 também é mascarado; 3. LIMITE: um interpretador liberado transforma o valor e escapa do mascaramento |
