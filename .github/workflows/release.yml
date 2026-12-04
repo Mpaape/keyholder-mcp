@@ -111,7 +111,8 @@ jobs:
         run: |
           set -euo pipefail
           name="keyholder-mcp_${TAG#v}_${NAME}"
-          ext=""; case "$NAME" in windows_*) ext=".exe" ;; esac
+          ext=""
+          if [[ "$NAME" == windows_* ]]; then ext=".exe"; fi
           mkdir -p "build/$name" dist
           for cmd in keyholder-mcp khcall; do
             cp "target/$TARGET/release/${cmd}${ext}" "build/$name/"
