@@ -4,11 +4,16 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
-/// The running server. It stops answering when the process ends.
+/// The running server. Dropping it frees the port.
 pub struct Echo {
+    port: u16,
     seen: Arc<Mutex<String>>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
 }
 
 impl Echo {
@@ -16,14 +21,23 @@ impl Echo {
     pub fn start(port: u16) -> std::io::Result<Self> {
         let listener = TcpListener::bind(("127.0.0.1", port))?;
         let seen = Arc::new(Mutex::new(String::new()));
-        let shared = Arc::clone(&seen);
-        std::thread::spawn(move || {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (shared, stopping) = (Arc::clone(&seen), Arc::clone(&stop));
+        let thread = std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
+                if stopping.load(Ordering::SeqCst) {
+                    break;
+                }
                 // One request at a time is all a tutorial needs.
                 let _ = answer(stream, &shared);
             }
         });
-        Ok(Self { seen })
+        Ok(Self {
+            port,
+            seen,
+            stop,
+            thread: Some(thread),
+        })
     }
 
     /// The Authorization header of the last request, empty if it had none.
@@ -32,6 +46,18 @@ impl Echo {
             .lock()
             .map(|seen| seen.clone())
             .unwrap_or_default()
+    }
+}
+
+impl Drop for Echo {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        // The thread is waiting for a connection: give it one, so it sees
+        // the flag and closes the listener.
+        let _ = TcpStream::connect(("127.0.0.1", self.port));
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
 
@@ -89,5 +115,8 @@ mod tests {
             "{response}"
         );
         assert_eq!(echo.last_authorization(), "Bearer tok-fake");
+        // Once dropped, the port is free for the next tutorial.
+        drop(echo);
+        Echo::start(port).unwrap();
     }
 }
