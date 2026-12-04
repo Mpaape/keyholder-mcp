@@ -1,0 +1,65 @@
+# A command saves a value from the vault, and a later run prints it
+
+gh auth login keeps the token in gh's configuration; aws configure set keeps the key in ~/.aws/credentials. A later run reads them back without naming a reference, and still sees a label: Keyholder remembers every value its runs resolved, and reads the project's stored values when the session starts.
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"gh","args":["auth","login","--with-token","--insecure-storage"],"stdin":"{{vault://my-project/github/TOKEN}}"}' keyholder_run '{"command":"aws","args":["configure","set","aws_secret_access_key","{{vault://my-project/aws/SECRET_ACCESS_KEY}}"]}' keyholder_run '{"command":"gh","args":["auth","token"]}' keyholder_run '{"command":"aws","args":["configure","get","aws_secret_access_key"]}'
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/github/TOKEN"
+  ],
+  "stderr": "",
+  "stdout": ""
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/aws/SECRET_ACCESS_KEY"
+  ],
+  "stderr": "",
+  "stdout": ""
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [],
+  "stderr": "",
+  "stdout": "[hidden:vault://my-project/github/TOKEN]\n"
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [],
+  "stderr": "",
+  "stdout": "[hidden:vault://my-project/aws/SECRET_ACCESS_KEY]\n"
+}
+--- stderr
+<timestamp> audit cmd="gh" refs=[vault://my-project/github/TOKEN] exit=0 dur=<duration> status=ok
+<timestamp> audit cmd="aws" refs=[vault://my-project/aws/SECRET_ACCESS_KEY] exit=0 dur=<duration> status=ok
+<timestamp> audit cmd="gh" refs=[] exit=0 dur=<duration> status=ok
+<timestamp> audit cmd="aws" refs=[] exit=0 dur=<duration> status=ok
+exit_code=0
+
+A new session, as after the client restarts:
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"gh","args":["auth","token"]}' keyholder_run '{"command":"aws","args":["configure","get","aws_secret_access_key"]}'
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [],
+  "stderr": "",
+  "stdout": "[hidden:vault://my-project/github/TOKEN]\n"
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [],
+  "stderr": "",
+  "stdout": "[hidden:vault://my-project/aws/SECRET_ACCESS_KEY]\n"
+}
+--- stderr
+<timestamp> audit cmd="gh" refs=[] exit=0 dur=<duration> status=ok
+<timestamp> audit cmd="aws" refs=[] exit=0 dur=<duration> status=ok
+exit_code=0

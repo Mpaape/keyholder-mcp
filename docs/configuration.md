@@ -122,13 +122,29 @@ Output:
 | Field | Meaning |
 | --- | --- |
 | `exit_code` | The child's exit code |
-| `stdout`, `stderr` | Up to 64 KiB each, with every resolved value replaced by `[hidden:<reference>]`: the value as it is and in base64, hexadecimal, URL encoding and as a JSON string. The output is masked first and cut after, so a value at the cut never shows in part |
+| `stdout`, `stderr` | Up to 64 KiB each, with every known value replaced by `[hidden:<reference>]`: the value as it is and in base64, hexadecimal, URL encoding and as a JSON string. Known values are the ones this run resolved, the ones earlier runs of this server resolved, and the project's stored values, read once when the first run starts; so a value a command saved (`gh auth login`, `aws configure set`) is still hidden when a later run prints it. The output is masked first and cut after, so a value at the cut never shows in part |
 | `refs_used` | References resolved in this run |
 | `truncated` | Output went over 64 KiB |
 | `timed_out` | The run hit `KEYHOLDER_TIMEOUT` |
 | `notes` | What happened after the run, for example `revoked 1 dynamic credential lease(s) after the run` |
 
 The command runs **without a shell**: `exec` with the argument list, and stdin from the null device unless `stdin` is given. With `askpass`, Keyholder sets `SSH_ASKPASS`, `SUDO_ASKPASS` and `GIT_ASKPASS` to a helper of the run that prints the answer; the [logins tutorial](tutorials/logins.md) shows each case with the real programs. When a run hits `KEYHOLDER_TIMEOUT`, the command and every process it started are stopped. Pipes, redirections and `$VAR` are not interpreted, and special characters inside a secret are never treated as code.
+
+### Credential variables the server inherited
+
+The command inherits the server's environment, except the vault's own variables and these, which hold a credential of a command-line tool: `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_SECURITY_TOKEN`, `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_OAUTH_ACCESS_TOKEN`, `CLOUDSDK_AUTH_ACCESS_TOKEN_FILE`, `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE`. Keyholder does not know their values, so a tool that prints them (`gh auth token`, `aws configure export-credentials`) would show them; a run gets them only from its request, as references. Settings that are not secret, such as `AWS_REGION`, `AWS_PROFILE` or `GH_HOST`, pass.
+
+### The machine's own logins
+
+A tool also finds a login the person made on the machine, outside Keyholder: `gh auth login`, `~/.aws/credentials`, `gcloud auth login`. Those values are not in the vault and are not masked. To keep them from the agent, give the MCP server configuration directories of its own in the client's configuration:
+
+| Tool | Variables |
+| --- | --- |
+| gh | `GH_CONFIG_DIR` |
+| AWS CLI | `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE` |
+| gcloud | `CLOUDSDK_CONFIG` |
+
+The [command-line tools tutorial](tutorials/clis.md) shows all three cases with gh, the AWS CLI and gcloud.
 
 Errors (not allowed, out of scope, missing reference, access denied) come back as tool errors with a message the agent can act on, without URLs or vault response bodies.
 

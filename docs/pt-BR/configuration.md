@@ -130,6 +130,22 @@ Saída:
 
 O comando roda **sem shell**: `exec` com a lista de argumentos, e stdin no dispositivo nulo quando `stdin` não é informado. Com `askpass`, o Keyholder aponta `SSH_ASKPASS`, `SUDO_ASKPASS` e `GIT_ASKPASS` para um auxiliar da execução, que imprime a resposta; o [tutorial de logins](tutorials/logins.md) mostra cada caso com os programas reais. Quando a execução atinge `KEYHOLDER_TIMEOUT`, o comando e todo processo que ele iniciou são encerrados. Pipes, redirecionamentos e `$VAR` não são interpretados, e caracteres especiais dentro de um segredo nunca viram código.
 
+### Variáveis de credencial que o servidor herdou
+
+O comando herda o ambiente do servidor, menos as variáveis do próprio cofre e estas, que guardam uma credencial de uma ferramenta de linha de comando: `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_SECURITY_TOKEN`, `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_OAUTH_ACCESS_TOKEN`, `CLOUDSDK_AUTH_ACCESS_TOKEN_FILE`, `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE`. O Keyholder não conhece os valores delas, então uma ferramenta que os imprime (`gh auth token`, `aws configure export-credentials`) os mostraria; uma execução só as recebe do próprio pedido, como referências. Configurações que não são segredo, como `AWS_REGION`, `AWS_PROFILE` ou `GH_HOST`, passam.
+
+### Os logins da própria máquina
+
+Uma ferramenta também encontra um login que a pessoa fez na máquina, fora do Keyholder: `gh auth login`, `~/.aws/credentials`, `gcloud auth login`. Esses valores não estão no cofre e não são mascarados. Para mantê-los longe do agente, dê ao servidor MCP diretórios de configuração próprios na configuração do cliente:
+
+| Ferramenta | Variáveis |
+| --- | --- |
+| gh | `GH_CONFIG_DIR` |
+| AWS CLI | `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE` |
+| gcloud | `CLOUDSDK_CONFIG` |
+
+O [tutorial das ferramentas de linha de comando](tutorials/clis.md) mostra os três casos com gh, AWS CLI e gcloud.
+
 Erros (não permitido, fora do escopo, referência inexistente, acesso negado) voltam como erro da tool, com uma mensagem que o agente consegue usar, sem URLs nem corpo de resposta do cofre.
 
 ## Login no cofre

@@ -13,6 +13,8 @@ O Keyholder reduz o alcance de um vazamento de credencial: os valores ficam fora
 | O agente alcança segredos de outro projeto | `KEYHOLDER_SCOPE` checado antes de qualquer leitura, mesmo com política ampla no cofre | [Proteções](tutorials/guardrails.md) |
 | O agente roda código arbitrário com o segredo | Lista de comandos pelo nome exato; sem shell; sem caminho | [Proteções](tutorials/guardrails.md) |
 | Caracteres especiais de um segredo viram código | Os argumentos vão para o `exec` como lista | [Configuração](configuration.md#keyholder_run) |
+| Um comando imprime uma credencial que o servidor herdou (`gh auth token` com `GH_TOKEN` no ambiente do servidor) | As variáveis de credencial do gh, da AWS CLI e do gcloud não são repassadas; uma execução só as recebe do próprio pedido | [Ferramentas de linha de comando](tutorials/clis.md) |
+| Um comando salva um valor do cofre e uma execução posterior o imprime | Todo valor que as execuções resolveram continua mascarado na sessão, e os valores guardados do projeto são lidos quando ela começa | [Ferramentas de linha de comando](tutorials/clis.md) |
 | O processo filho lê o token do cofre | `BAO_*`, `VAULT_*`, `KEYHOLDER_*` removidos do ambiente dele | [Proteções](tutorials/guardrails.md) |
 | O agente redireciona o filho para outro cofre | Nomes de variáveis reservados são recusados em `env` | [Proteções](tutorials/guardrails.md) |
 | Um comando que não termina | Timeout e teto de 64 KiB de saída | [Configuração](configuration.md#keyholder_run) |
@@ -31,6 +33,7 @@ Não são bugs; são a borda do que este desenho consegue fazer.
 
 - **O comando executado recebe o valor.** Qualquer uso real de credencial recebe. A garantia é sobre a conversa com o modelo, não sobre o processo que usa o segredo.
 - **O mascaramento cobre as formas que conhece.** O valor como ele é e também em base64, hexadecimal, codificação de URL e como texto JSON. Um interpretador liberado consegue transformá-lo de outro jeito e escapar; o [tutorial de mascaramento](tutorials/masking.md) demonstra. Mantenha shells e interpretadores fora de `KEYHOLDER_ALLOW`.
+- **Um login que a pessoa fez na máquina não é mascarado.** gh, AWS CLI e gcloud encontram os próprios logins guardados (`gh auth login`, `~/.aws/credentials`, `gcloud auth login`), e o Keyholder não conhece esses valores. Dê ao servidor diretórios de configuração próprios: [Os logins da própria máquina](configuration.md#os-logins-da-propria-maquina).
 - **Um agente hostil com o seu usuário do sistema consegue contornar a fronteira.** Ele poderia ler a memória do servidor ou iniciar processos fora do MCP. O Keyholder não roda com um usuário separado.
 - **Segredos do KV não têm lease.** Um segredo estático vale até você rotacioná-lo; só o token da sessão expira. Use [credenciais dinâmicas](configuration.md#credenciais-dinamicas) onde a nuvem permitir.
 - **Nem toda credencial dinâmica pode ser revogada.** Credenciais STS da AWS e tokens de acesso do GCP só expiram (no mínimo 15 minutos no STS, até uma hora nos tokens do GCP). Prefira roles `iam_user` da AWS quando a chave precisa morrer junto com o comando.

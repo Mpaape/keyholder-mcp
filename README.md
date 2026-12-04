@@ -17,7 +17,7 @@ agent asks:   curl -H "Authorization: Bearer {{vault://my-project/dev/API_TOKEN}
 agent reads:  api says: hello, caller with header Authorization: Bearer [hidden:vault://my-project/dev/API_TOKEN]
 ```
 
-> Status: v0.6.0, all Rust, with a browser console. Tested end to end against OpenBao 2.7.1, HashiCorp Vault 2.2.2, PostgreSQL and the real programs (curl, ssh, sudo, su, git, pass, psql, the AWS CLI); every tutorial is a real, re-checked run.
+> Status: v0.7.0, all Rust, with a browser console. Tested end to end against OpenBao 2.7.1, HashiCorp Vault 2.2.2, PostgreSQL and the real programs (curl, ssh, sudo, su, git, pass, psql, the AWS CLI); every tutorial is a real, re-checked run.
 
 ## Tools
 
@@ -111,7 +111,7 @@ Other MCP servers for OpenBao and Vault ([mcp-vault](https://github.com/Cloud-Te
 | --- | --- |
 | [Getting started](https://mpaape.github.io/keyholder-mcp/getting-started/) | From zero to an agent using a credential |
 | [Console](https://mpaape.github.io/keyholder-mcp/console/) | The page in your browser to sign in, keep values and issue sessions |
-| [Tutorials](https://mpaape.github.io/keyholder-mcp/tutorials/) | Quickstart, the console, temporary access, guardrails, masking, handing over a secret, logins (ssh, sudo, su, git), password managers, vault logins, engines, databases, HashiCorp Vault, cloud, persistent vault; real outputs |
+| [Tutorials](https://mpaape.github.io/keyholder-mcp/tutorials/) | Quickstart, the console, temporary access, guardrails, masking, handing over a secret, logins (ssh, sudo, su, git), password managers, vault logins, engines, databases, gh / AWS CLI / gcloud, HashiCorp Vault, cloud, persistent vault; real outputs |
 | [Persistent vault](https://mpaape.github.io/keyholder-mcp/server/) | OpenBao with data on disk, TLS and unsealing, for real secrets |
 | [Configuration](https://mpaape.github.io/keyholder-mcp/configuration/) | Every variable, tool and field |
 | [Security model](https://mpaape.github.io/keyholder-mcp/security/) | What is protected and what is not |
