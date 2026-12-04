@@ -142,6 +142,8 @@ pub struct Ctx {
     pub last: Captured,
     /// The handle of a server the tutorial itself started and may restart.
     pub service: Option<usize>,
+    /// Containers of this run, removed at the end.
+    containers: Vec<String>,
 }
 
 impl Ctx {
@@ -180,6 +182,7 @@ impl Ctx {
             echo: None,
             last: Captured::default(),
             service: None,
+            containers: Vec::new(),
         })
     }
 
@@ -434,6 +437,22 @@ impl Ctx {
         }
     }
 
+    /// Starts a container that lives as long as the tutorial. `options`
+    /// go to `docker run` before the image.
+    pub fn container(&mut self, image: &str, options: &[&str]) -> Result<()> {
+        let name = format!(
+            "kh-tutorial-{}-{}",
+            std::process::id(),
+            self.containers.len()
+        );
+        let mut args = vec!["run", "--detach", "--rm", "--name", &name];
+        args.extend(options);
+        args.push(image);
+        self.quiet(&Cmd::new("docker", &args))?;
+        self.containers.push(name);
+        Ok(())
+    }
+
     /// Starts a fresh dev server and waits until it answers.
     pub fn start_dev_vault(&mut self) -> Result<()> {
         let mut args = vec![
@@ -468,6 +487,11 @@ impl Drop for Ctx {
     fn drop(&mut self) {
         for handle in 0..self.children.len() {
             self.stop(handle);
+        }
+        for name in &self.containers {
+            let _ = Command::new("docker")
+                .args(["rm", "--force", name])
+                .output();
         }
     }
 }

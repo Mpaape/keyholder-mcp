@@ -49,7 +49,8 @@ files={\"KEY\": \"{{vault://...}}\"} writes the value to a temporary file, and {
 {{ext://provider/entry}} is an entry of a password manager or another store the user set up as a provider (see keyholder_list); it works the same way. \
 A password a program asks for: stdin=\"{{vault://...}}\\n\" for one that reads it from standard input (docker login --password-stdin, sudo -S); \
 askpass=\"{{vault://...}}\" for one that asks through a helper (ssh with a password, sudo -A, git over HTTPS); \
-ssh_keys=[\"{{vault://...}}\"] loads a private key into an ssh-agent for this run only, for ssh, scp and git over SSH. \
+ssh_keys=[\"{{vault://...}}\"] loads a private key into an ssh-agent for this run only, for ssh, scp and git over SSH; \
+prompts=[{\"prompt\":\"assword\",\"answer\":\"{{vault://...}}\"}] for a program that asks only on its terminal: the command gets a terminal of its own and the answer is typed when the question appears. \
 The output comes back with the values masked, as they are and in base64, hexadecimal and URL encoding. Other transformations are not caught: do not transform or print secrets on purpose.";
 
 /// Where the references of one run are resolved: the vault, when there is
@@ -388,6 +389,19 @@ fn run_schema() -> serde_json::Map<String, Value> {
                     } }
                 ]
             },
+            "prompts": {
+                "type": "array",
+                "description": "answers for a program that asks on its terminal and nowhere else (no flag, variable, standard input or helper). The command runs on a terminal of its own; when its output shows the word in prompt, the answer is typed, followed by Enter. An answer with a placeholder is typed only after the program turned echo off, as programs do before reading a password. stdout and stderr come back together, as stdout. Linux, macOS and WSL",
+                "items": {
+                    "type": "object",
+                    "required": ["prompt", "answer"],
+                    "additionalProperties": false,
+                    "properties": {
+                        "prompt": { "type": "string", "description": "a word of the question as the program prints it, in any letter case, for example assword" },
+                        "answer": { "type": "string", "description": "what to type; may contain placeholders" }
+                    }
+                }
+            },
             "ssh_keys": strings("private keys, as placeholders, loaded into an ssh-agent that exists only for this run; ssh, scp, rsync and git over SSH then use them without the key ever being a file. A passphrase, if the key has one, goes in askpass. Linux, macOS and WSL"),
         }
     }))
@@ -540,6 +554,7 @@ mod tests {
             "stdin",
             "askpass",
             "ssh_keys",
+            "prompts",
         ] {
             assert!(schema["properties"].get(field).is_some(), "{field}");
         }

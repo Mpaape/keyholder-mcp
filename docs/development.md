@@ -72,7 +72,7 @@ The site is built by `kh-site` (`tools/site/`), a small generator of the project
 cargo run -p kh-site -- build     # writes ./site
 ```
 
-Open `site/index.html` in a browser. The build fails when a page of the navigation is missing in either language, when a link between pages points at a page or a heading that does not exist, or when an included transcript is missing. Tutorial pages include the files in `demo/tutorials/*/expected/` at build time, so the outputs on the site are always the checked ones. Every English page has a Portuguese counterpart under `docs/pt-BR/`; change both in the same pull request.
+Open `site/index.html` in a browser. The same build draws what the project is shown with elsewhere, from the recorded quickstart run: an animated terminal (`assets/demo.svg`, used in the README), the card for link previews (`assets/card.svg` and `card.png`) and a deck of eight slides in each language (`deck/`), which prints one slide per sheet. The build fails when a page of the navigation is missing in either language, when a link between pages points at a page or a heading that does not exist, or when an included transcript is missing. Tutorial pages include the files in `demo/tutorials/*/expected/` at build time, so the outputs on the site are always the checked ones. Every English page has a Portuguese counterpart under `docs/pt-BR/`; change both in the same pull request.
 
 ## CI
 

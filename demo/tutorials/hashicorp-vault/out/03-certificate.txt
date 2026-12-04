@@ -1,0 +1,23 @@
+# A certificate issued by Vault's PKI engine for one run, and revoked after it
+
+$ bao secrets enable pki
+Success! Enabled the pki secrets engine at: pki/
+exit_code=0
+
+The human also creates a root certificate and a role named agent, limited to names under example.test (not shown).
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"openssl","args":["x509","-in","{{file:CERT}}","-noout","-subject","-nameopt","RFC2253"],"files":{"CERT":"{{bao://pki/issue/agent?common_name=svc.example.test&ttl=10m#certificate}}"}}'
+{
+  "exit_code": 0,
+  "notes": [
+    "revoked 1 dynamic credential lease(s) after the run"
+  ],
+  "refs_used": [
+    "bao://pki/issue/agent?common_name=svc.example.test&ttl=10m#certificate"
+  ],
+  "stderr": "",
+  "stdout": "subject=CN=svc.example.test\n"
+}
+--- stderr
+<timestamp> audit cmd="openssl" refs=[bao://pki/issue/agent?common_name=svc.example.test&ttl=10m#certificate] exit=0 dur=<duration> status=ok
+exit_code=0

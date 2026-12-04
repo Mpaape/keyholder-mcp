@@ -132,5 +132,6 @@ Decided: OpenBao as the vault; Rust as the language (originally Go, through 0.4.
 2. ~~**Dynamic credentials:** OpenBao AWS and GCP plugins mapped to environment variables~~: done in v0.2.0. AWS `iam_user` credentials are revoked after the run; STS and GCP tokens expire on their own.
 3. **`keyholder_request_access`:** the agent asks, the human approves with TOTP, a new wrapped token reaches the server.
 4. ~~**Persistent server guide:** storage, TLS and unseal~~: done in v0.3.0 ([persistent vault](server.md)).
-5. **SSH and browser adapters.**
+5. ~~**SSH**~~: done in v0.5.0, with the program's own mechanisms instead of an adapter: `askpass` for a password or a passphrase and `ssh_keys` for a key in an agent of the run ([logins](tutorials/logins.md)). A browser adapter remains.
+7. ~~**Stores besides OpenBao**~~: done in v0.5.0 as [providers](configuration.md#providers), for password managers and other stores with a command-line tool, and as [login methods](configuration.md#logging-in-to-the-vault) for the vault itself.
 6. ~~**Upstream:** propose "run with injected variables"~~: shipped as `keyholder-mcp exec` ([configuration](configuration.md#exec-a-service-with-secrets-in-its-environment)); temporary access to an existing project remains.

@@ -6,9 +6,11 @@
 
 **Deixe agentes de IA usarem suas credenciais sem nunca vê-las.**
 
-[English](README.md) · [Documentação](https://mpaape.github.io/keyholder-mcp/pt-BR/) · [Tutoriais](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/)
+[English](README.md) · [Documentação](https://mpaape.github.io/keyholder-mcp/pt-BR/) · [Tutoriais](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/) · [Apresentação](https://mpaape.github.io/keyholder-mcp/pt-BR/deck/)
 
 O Keyholder MCP é um servidor [MCP](https://modelcontextprotocol.io) sobre o [OpenBao](https://openbao.org). O agente vê os **nomes** das credenciais e pede para rodar comandos com elas; o valor só entra quando o comando executa (late binding), e a saída volta com o valor mascarado. O acesso é temporário: um token embrulhado, de uso único, com TTL.
+
+![Um pedido: a API recebe o token, o agente lê um rótulo no lugar dele](https://mpaape.github.io/keyholder-mcp/assets/demo.svg)
 
 ```text
 o agente pede: curl -H "Authorization: Bearer {{vault://my-project/dev/API_TOKEN}}" https://api.example.com/health
@@ -23,7 +25,7 @@ o agente lê:   api says: hello, caller with header Authorization: Bearer [hidde
 | --- | --- | --- |
 | `keyholder_status` | Estado do cofre e da sessão | Selado ou não, TTL restante, políticas; nunca o token |
 | `keyholder_list` | Referências no escopo do projeto e os valores que o usuário entregou com `/kh` | Só nomes `vault://` e `kh://` |
-| `keyholder_run` | Roda um comando permitido com `{{vault://...}}` ou `{{kh://...}}` em `args`, `env`, `files`, `stdin`, `askpass` ou `ssh_keys`, e `credentials` de nuvem criadas para a execução | Código de saída, stdout e stderr mascarados, referências usadas |
+| `keyholder_run` | Roda um comando permitido com `{{vault://...}}` ou `{{kh://...}}` em `args`, `env`, `files`, `stdin`, `askpass`, `prompts` ou `ssh_keys`, e `credentials` de nuvem criadas para a execução | Código de saída, stdout e stderr mascarados, referências usadas |
 
 ## Início rápido
 
@@ -66,6 +68,7 @@ Nem todo programa aceita a senha como argumento. O `keyholder_run` entrega a cad
 | --- | --- | --- |
 | por um auxiliar: ssh com senha ou com a frase de uma chave, `sudo -A`, git | `askpass` | `{"command":"ssh","args":["deploy@host","whoami"],"askpass":"{{vault://my-project/ssh/PASSWORD}}"}` |
 | na entrada padrão: `sudo -S`, `su`, `docker login --password-stdin` | `stdin` | `{"command":"sudo","args":["-S","-p","","id"],"stdin":"{{vault://my-project/sudo/PASSWORD}}\n"}` |
+| no terminal e em nenhum outro lugar | `prompts` | `{"command":"ssh","args":["deploy@host","whoami"],"prompts":[{"prompt":"password:","answer":"{{vault://my-project/ssh/PASSWORD}}"}]}` |
 | uma chave privada: ssh, scp, git por SSH | `ssh_keys` | `{"command":"ssh","args":["deploy@host","whoami"],"ssh_keys":["{{vault://my-project/ssh/PRIVATE_KEY}}"]}` |
 
 Com `ssh_keys` a chave fica num ssh-agent iniciado para aquela execução e encerrado ao final; ela nunca vira arquivo. O [tutorial de logins](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/logins/) roda tudo isso contra um servidor SSH real, sudo, su e git.

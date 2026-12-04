@@ -682,3 +682,92 @@ async fn ssh_keys_live_in_an_agent_for_the_run() {
         .unwrap();
     assert_ne!(out.exit_code, 0);
 }
+
+/// A program that reads a password only from its terminal gets one, and the
+/// answer is typed when it asks.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_terminal_prompt_is_answered_and_the_answer_is_not_shown() {
+    let (r, _) = runner("getpass", STORED, &[]);
+    let out = r
+        .run(&request(serde_json::json!({
+            "command": "kh-helper",
+            "prompts": [{ "prompt": "password", "answer": "{{vault://proj/dev/TOKEN}}" }],
+        })))
+        .await
+        .unwrap();
+    assert_eq!(out.exit_code, 0, "{}", out.stdout);
+    assert_eq!(
+        out.stdout,
+        "Password: \ngot=[hidden:vault://proj/dev/TOKEN]\n"
+    );
+    assert_eq!(out.stderr, "");
+    assert_eq!(out.refs_used, ["vault://proj/dev/TOKEN"]);
+}
+
+/// A program that asks the same thing again was not satisfied: the run ends
+/// there instead of typing the value over and over.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_question_asked_again_ends_the_run() {
+    let (r, _) = runner("getpass", STORED, &[]);
+    let failure = r
+        .run(&request(serde_json::json!({
+            "command": "kh-helper",
+            "args": ["2"],
+            "prompts": [{ "prompt": "password", "answer": "{{vault://proj/dev/TOKEN}}" }],
+        })))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        failure.error.to_string(),
+        "run \"kh-helper\": the program asked again: the answer was not accepted"
+    );
+}
+
+/// A value from the vault is never typed into a terminal that would print
+/// it back.
+#[cfg(unix)]
+#[tokio::test]
+async fn nothing_is_typed_while_the_terminal_echoes() {
+    let (r, _) = runner("echoing", STORED, &[]);
+    let failure = r
+        .run(&request(serde_json::json!({
+            "command": "kh-helper",
+            "prompts": [{ "prompt": "password", "answer": "{{vault://proj/dev/TOKEN}}" }],
+        })))
+        .await
+        .unwrap_err();
+    let message = failure.error.to_string();
+    assert!(
+        message.contains("still echoing; nothing was typed"),
+        "{message}"
+    );
+}
+
+#[tokio::test]
+async fn prompts_and_stdin_do_not_go_together() {
+    let (r, _) = runner("echo", STORED, &[]);
+    let failure = r
+        .run(&request(serde_json::json!({
+            "command": "kh-helper",
+            "stdin": "x",
+            "prompts": [{ "prompt": "password", "answer": "y" }],
+        })))
+        .await
+        .unwrap_err();
+    assert!(
+        failure
+            .error
+            .to_string()
+            .contains("stdin cannot be given too")
+    );
+    let failure = r
+        .run(&request(serde_json::json!({
+            "command": "kh-helper",
+            "prompts": [{ "prompt": " ", "answer": "y" }],
+        })))
+        .await
+        .unwrap_err();
+    assert!(failure.error.to_string().contains("each entry needs"));
+}

@@ -52,6 +52,10 @@ pub const TUTORIAL: Tutorial = Tutorial {
             id: "06-http-basic",
             run: http_basic,
         },
+        Case {
+            id: "07-terminal",
+            run: terminal,
+        },
     ],
 };
 
@@ -225,4 +229,18 @@ fn http_basic(t: &mut Ctx) -> Result<()> {
         "Did the API receive the user and the stored password? {saw}"
     ))?;
     t.note("curl sends the pair as base64. The agent reads back the label where the password's part of the base64 was; what stays in front of it is the user name.")
+}
+
+fn terminal(t: &mut Ctx) -> Result<()> {
+    t.step("A program that asks only on its terminal: the answer is typed when it asks")?;
+    t.note("Without askpass, ssh asks for the password on the terminal it runs in. With prompts the command gets a terminal of its own, and the answer is typed there when the question appears.")?;
+    t.session(
+        "my-project-read",
+        "1h",
+        &[
+            "keyholder_run",
+            r#"{"command":"ssh","args":["-p","2222","-o","NumberOfPasswordPrompts=1","deploy@127.0.0.1","whoami"],"prompts":[{"prompt":"password:","answer":"{{vault://my-project/ssh/PASSWORD}}"}]}"#,
+        ],
+    )?;
+    t.note("The question is in the output; what was typed is not, because ssh had turned the terminal's echo off before reading. On a terminal stdout and stderr are one stream, returned as stdout.")
 }

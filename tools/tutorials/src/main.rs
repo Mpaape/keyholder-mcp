@@ -23,9 +23,11 @@ mod normalize;
 mod tutorials {
     pub mod access;
     pub mod cloud;
+    pub mod database;
     pub mod engines;
     pub mod guardrails;
     pub mod handover;
+    pub mod hashicorp_vault;
     pub mod logins;
     pub mod masking;
     pub mod providers;
@@ -49,6 +51,8 @@ const TUTORIALS: &[&Tutorial] = &[
     &tutorials::providers::TUTORIAL,
     &tutorials::vault_logins::TUTORIAL,
     &tutorials::engines::TUTORIAL,
+    &tutorials::hashicorp_vault::TUTORIAL,
+    &tutorials::database::TUTORIAL,
     &tutorials::cloud::TUTORIAL,
     &tutorials::server::TUTORIAL,
 ];

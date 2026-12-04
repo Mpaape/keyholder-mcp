@@ -6,9 +6,11 @@
 
 **Let AI agents use your credentials without ever seeing them.**
 
-[Português](README.pt-BR.md) · [Documentation](https://mpaape.github.io/keyholder-mcp/) · [Tutorials](https://mpaape.github.io/keyholder-mcp/tutorials/)
+[Português](README.pt-BR.md) · [Documentation](https://mpaape.github.io/keyholder-mcp/) · [Tutorials](https://mpaape.github.io/keyholder-mcp/tutorials/) · [Slides](https://mpaape.github.io/keyholder-mcp/deck/)
 
 Keyholder MCP is an [MCP](https://modelcontextprotocol.io) server over [OpenBao](https://openbao.org). The agent sees credential **names** and asks to run commands with them; the value is filled in only when the command runs (late binding), and the output comes back with the value masked. Access is temporary: a wrapped, single-use token with a TTL.
+
+![One request: the API receives the token, the agent reads a label in its place](https://mpaape.github.io/keyholder-mcp/assets/demo.svg)
 
 ```text
 agent asks:   curl -H "Authorization: Bearer {{vault://my-project/dev/API_TOKEN}}" https://api.example.com/health
@@ -23,7 +25,7 @@ agent reads:  api says: hello, caller with header Authorization: Bearer [hidden:
 | --- | --- | --- |
 | `keyholder_status` | Vault and session status | Sealed or not, remaining TTL, policies; never the token |
 | `keyholder_list` | References in the project scope, and the values the user handed over with `/kh` | `vault://` and `kh://` names only |
-| `keyholder_run` | Runs an allowed command with `{{vault://...}}` or `{{kh://...}}` in `args`, `env`, `files`, `stdin`, `askpass` or `ssh_keys`, and cloud `credentials` made for the run | Exit code, masked stdout and stderr, references used |
+| `keyholder_run` | Runs an allowed command with `{{vault://...}}` or `{{kh://...}}` in `args`, `env`, `files`, `stdin`, `askpass`, `prompts` or `ssh_keys`, and cloud `credentials` made for the run | Exit code, masked stdout and stderr, references used |
 
 ## Quick start
 
@@ -66,6 +68,7 @@ Not every program takes a password as an argument. `keyholder_run` gives each on
 | --- | --- | --- |
 | through a helper: ssh with a password or a key's passphrase, `sudo -A`, git | `askpass` | `{"command":"ssh","args":["deploy@host","whoami"],"askpass":"{{vault://my-project/ssh/PASSWORD}}"}` |
 | on standard input: `sudo -S`, `su`, `docker login --password-stdin` | `stdin` | `{"command":"sudo","args":["-S","-p","","id"],"stdin":"{{vault://my-project/sudo/PASSWORD}}\n"}` |
+| on its terminal and nowhere else | `prompts` | `{"command":"ssh","args":["deploy@host","whoami"],"prompts":[{"prompt":"password:","answer":"{{vault://my-project/ssh/PASSWORD}}"}]}` |
 | for a private key: ssh, scp, git over SSH | `ssh_keys` | `{"command":"ssh","args":["deploy@host","whoami"],"ssh_keys":["{{vault://my-project/ssh/PRIVATE_KEY}}"]}` |
 
 With `ssh_keys` the key lives in an ssh-agent started for that run and stopped after it; it is never a file. The [logins tutorial](https://mpaape.github.io/keyholder-mcp/tutorials/logins/) runs all of it against a real SSH server, sudo, su and git.

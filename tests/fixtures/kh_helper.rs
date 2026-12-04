@@ -110,6 +110,55 @@ fn main() {
             println!("child={}", child.unwrap_or(0));
             std::thread::sleep(std::time::Duration::from_secs(60));
         }
+        // Asks for a password on its terminal, the way a program does: echo
+        // off, the question, one line, echo back on. With an argument it
+        // asks that many times.
+        #[cfg(unix)]
+        Ok("getpass") => {
+            use std::io::{BufRead, Write};
+            let times: usize = args.first().and_then(|n| n.parse().ok()).unwrap_or(1);
+            let Ok(tty) = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open("/dev/tty")
+            else {
+                println!("no terminal");
+                exit(5);
+            };
+            let fd = std::os::fd::AsRawFd::as_raw_fd(&tty);
+            for _ in 0..times {
+                // SAFETY: termios is plain data read and written for the
+                // terminal this process was given.
+                let saved = unsafe {
+                    let mut term: libc::termios = std::mem::zeroed();
+                    libc::tcgetattr(fd, &mut term);
+                    let saved = term;
+                    term.c_lflag &= !libc::ECHO;
+                    libc::tcsetattr(fd, libc::TCSAFLUSH, &term);
+                    saved
+                };
+                let _ = (&tty).write_all(b"Password: ");
+                let mut line = String::new();
+                let _ = std::io::BufReader::new(&tty).read_line(&mut line);
+                // SAFETY: restores what was read above.
+                unsafe { libc::tcsetattr(fd, libc::TCSAFLUSH, &saved) };
+                println!("\ngot={}", line.trim_end());
+            }
+        }
+        // Asks on its terminal without turning echo off.
+        #[cfg(unix)]
+        Ok("echoing") => {
+            use std::io::{BufRead, Write};
+            if let Ok(tty) = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open("/dev/tty")
+            {
+                let _ = (&tty).write_all(b"Password: ");
+                let mut line = String::new();
+                let _ = std::io::BufReader::new(&tty).read_line(&mut line);
+            }
+        }
         Ok("fail") => exit(3),
         Ok("big") => print!("{}", "x".repeat(1000)),
         // Writes a line and outlives any reasonable timeout.

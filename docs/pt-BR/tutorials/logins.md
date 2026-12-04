@@ -11,6 +11,7 @@ Cada comando e cada saída abaixo vêm de uma execução real, gravada em `demo/
 | por um auxiliar askpass: ssh (senha ou frase da chave), `sudo -A`, git | `askpass` |
 | na entrada padrão: `sudo -S`, `su`, `docker login --password-stdin` | `stdin` |
 | uma chave privada: ssh, scp, rsync, git por SSH | `ssh_keys` |
+| no terminal e em nenhum outro lugar: ssh sem auxiliar, `doas`, `passwd`, um shell de banco de dados | `prompts` |
 | num cabeçalho ou argumento: curl e a maioria dos clientes de API | um placeholder em `args` |
 
 ## Como rodar
@@ -70,4 +71,12 @@ O git inicia o ssh, e o ssh pergunta ao mesmo auxiliar. Por HTTPS o git pergunta
 
 ```text
 --8<-- "demo/tutorials/logins/expected/06-http-basic.txt"
+```
+
+## 7. Um programa que só pergunta no terminal
+
+Alguns programas leem a senha do terminal em que rodam e de nenhum outro lugar. Com `prompts` o comando ganha um terminal próprio, e o Keyholder digita a resposta quando a pergunta aparece. Aqui o ssh, sem askpass, pergunta no terminal. A resposta só é digitada depois que o programa desliga o eco, então ela não aparece na saída; se um programa perguntar com o eco ligado, nada é digitado e a execução termina.
+
+```text
+--8<-- "demo/tutorials/logins/expected/07-terminal.txt"
 ```
