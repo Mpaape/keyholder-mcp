@@ -5,6 +5,11 @@
 ### Added
 
 - `{{file:VAR}}` in `args` and `env` of `keyholder_run`: the path of the temporary file that `files` created for `VAR`, for tools that take a credential file as an argument (`ssh -i`, `curl --key`, `curl -K`). Unknown names are refused; a file cannot contain `{{file:...}}`. Quickstart tutorial case 4 records it.
+- Themed vault UI: the browser tab is now Keyholder too. The proxy rewrites the page shell's title to `Keyholder` and its favicon to a new `kh/favicon.svg` (a filled mark tuned to read at 16px). Still cosmetic and same-origin. The sidebar, login heading and footer are drawn by OpenBao's Ember app in the browser, out of a proxy's reach, so those words stay OpenBao's.
+
+### Fixed
+
+- Themed vault UI: `nginx.conf` claimed the upstream could be set with `OPENBAO_ADDR` at build time, which it could not. The comment now points to the `upstream` line to edit, matching the README.
 
 ## 0.4.1 - 2026-10-15
 
