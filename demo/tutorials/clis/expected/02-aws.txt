@@ -1,0 +1,38 @@
+# The AWS CLI with keys from the vault, and the commands that print them
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"aws","args":["sts","get-caller-identity"],"env":{"AWS_ACCESS_KEY_ID":"{{vault://my-project/aws/ACCESS_KEY_ID}}","AWS_SECRET_ACCESS_KEY":"{{vault://my-project/aws/SECRET_ACCESS_KEY}}"}}' keyholder_run '{"command":"aws","args":["configure","export-credentials","--format","env"],"env":{"AWS_ACCESS_KEY_ID":"{{vault://my-project/aws/ACCESS_KEY_ID}}","AWS_SECRET_ACCESS_KEY":"{{vault://my-project/aws/SECRET_ACCESS_KEY}}"}}' keyholder_run '{"command":"aws","args":["configure","list"],"env":{"AWS_ACCESS_KEY_ID":"{{vault://my-project/aws/ACCESS_KEY_ID}}","AWS_SECRET_ACCESS_KEY":"{{vault://my-project/aws/SECRET_ACCESS_KEY}}"}}'
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/aws/ACCESS_KEY_ID",
+    "vault://my-project/aws/SECRET_ACCESS_KEY"
+  ],
+  "stderr": "",
+  "stdout": "{\n    \"UserId\": \"AKIAIOSFODNN7EXAMPLE\",\n    \"Account\": \"123456789012\",\n    \"Arn\": \"arn:aws:sts::123456789012:user/moto\"\n}\n"
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/aws/ACCESS_KEY_ID",
+    "vault://my-project/aws/SECRET_ACCESS_KEY"
+  ],
+  "stderr": "",
+  "stdout": "export AWS_ACCESS_KEY_ID=[hidden:vault://my-project/aws/ACCESS_KEY_ID]\nexport AWS_SECRET_ACCESS_KEY=[hidden:vault://my-project/aws/SECRET_ACCESS_KEY]\n"
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/aws/ACCESS_KEY_ID",
+    "vault://my-project/aws/SECRET_ACCESS_KEY"
+  ],
+  "stderr": "",
+  "stdout": "NAME       : VALUE                    : TYPE             : LOCATION\nprofile    : <not set>                : None             : None\naccess_key : ****************0001     : env              : \nsecret_key : ****************rial     : env              : \nregion     : us-east-1                : env              : ['AWS_REGION', 'AWS_DEFAULT_REGION']\n"
+}
+--- stderr
+<timestamp> audit cmd="aws" refs=[vault://my-project/aws/ACCESS_KEY_ID vault://my-project/aws/SECRET_ACCESS_KEY] exit=0 dur=<duration> status=ok
+<timestamp> audit cmd="aws" refs=[vault://my-project/aws/ACCESS_KEY_ID vault://my-project/aws/SECRET_ACCESS_KEY] exit=0 dur=<duration> status=ok
+<timestamp> audit cmd="aws" refs=[vault://my-project/aws/ACCESS_KEY_ID vault://my-project/aws/SECRET_ACCESS_KEY] exit=0 dur=<duration> status=ok
+exit_code=0

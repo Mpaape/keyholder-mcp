@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0 - 2026-12-04
+
+### Changed
+
+- A value stays masked for the whole session. Every value a run resolved, and the project's stored values (read once, when the first run starts), are hidden in the output of every later run, even one that names no reference. A command that saved a value from the vault (`gh auth login`, `aws configure set`) and a later run that prints it (`gh auth token`, `aws configure get`) now show a label, in the same session and after a restart.
+- The credential variables of gh, the AWS CLI and gcloud in the server's own environment (`GH_TOKEN`, `GH_ENTERPRISE_TOKEN`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `GOOGLE_APPLICATION_CREDENTIALS`, `CLOUDSDK_AUTH_ACCESS_TOKEN_FILE` and a few more) are no longer passed to the command: Keyholder does not know their values, so `gh auth token` or `aws configure export-credentials` printed them unmasked. A run gets them from its request, as references.
+
+### Added
+
+- Command-line tools tutorial (EN and pt-BR), run in CI in a container with gh 2.106.1, AWS CLI 2.43.3, gcloud 594.0.1, moto, and fake GitHub and Google APIs: each tool with a credential from the vault; the commands that print it (`gh auth token`, `gh auth status --show-token`, `aws configure export-credentials`, `gcloud auth print-access-token`) masked; inherited variables not passed on; the machine's own logins shown as the limit, and kept away with configuration directories of the server's own; values saved by a command still masked later.
+
 ## 0.6.0 - 2026-12-04
 
 ### Added

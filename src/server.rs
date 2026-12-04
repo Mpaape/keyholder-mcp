@@ -22,7 +22,7 @@ use crate::config::Config;
 use crate::error::Error;
 use crate::provider::Providers;
 use crate::refs::{Ref, RefKind};
-use crate::runner::{BoxFuture, Request, Runner, Session};
+use crate::runner::{BoxFuture, Known, Preload, Request, Runner, Session};
 
 /// The version in `--version` and in the MCP handshake. A release build sets
 /// `KEYHOLDER_VERSION` to its tag; any other build says so.
@@ -153,6 +153,30 @@ pub fn dynamic_use(path: &str) -> String {
     format!("{{{{bao://{path}#<field>}}}}")
 }
 
+/// Reads the project's stored values, with their references, for the
+/// masker of every run. A value that cannot be read is skipped: masking it
+/// is a precaution, and the run itself still reads what it uses.
+fn preload_from(store: Arc<Store>) -> Preload {
+    Box::new(move || {
+        let store = Arc::clone(&store);
+        Box::pin(async move {
+            let mut known = Vec::new();
+            let Ok(entries) = store.list().await else {
+                return known;
+            };
+            for entry in entries {
+                let Ok(r) = crate::refs::parse(&entry.reference) else {
+                    continue;
+                };
+                if let Ok(value) = store.resolve(&r).await {
+                    known.push((value, entry.reference));
+                }
+            }
+            known
+        })
+    })
+}
+
 pub struct Keyholder {
     cfg: Config,
     vault: bao::Config,
@@ -191,6 +215,7 @@ impl Keyholder {
         let providers = Arc::new(cfg.providers.clone());
         let runner = (store.is_some() || !providers.is_empty()).then(|| {
             let store = store.clone();
+            let preload = store.clone().map(preload_from);
             Runner {
                 allow: cfg.allow.clone(),
                 scope: cfg.scope.clone(),
@@ -206,6 +231,8 @@ impl Keyholder {
                 base_env: None,
                 search_path: None,
                 helper_program: None,
+                preload,
+                known: Known::default(),
             }
         });
         Self {

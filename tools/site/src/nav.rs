@@ -151,6 +151,11 @@ pub const SECTIONS: &[Section] = &[
                 "O HashiCorp Vault como cofre",
             ),
             page(
+                "tutorials/clis.md",
+                "gh, the AWS CLI and gcloud",
+                "gh, AWS CLI e gcloud",
+            ),
+            page(
                 "tutorials/cloud.md",
                 "Cloud credentials",
                 "Credenciais de nuvem",

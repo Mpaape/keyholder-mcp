@@ -43,6 +43,37 @@ pub trait Session: Send {
     fn finish(&mut self) -> BoxFuture<'_, Vec<String>>;
 }
 
+/// Reads, once per server, the values the output of any run must not
+/// show even when the run names no reference: the project's stored values.
+pub type Preload = Box<dyn Fn() -> BoxFuture<'static, Vec<(String, String)>> + Send + Sync>;
+
+/// Values earlier runs of this server resolved, and what the preload read,
+/// each with the reference it is labelled by. A command can save a value
+/// somewhere (a login file of gh or the AWS CLI) and a later run print it
+/// without naming the reference: these keep it hidden there too.
+#[derive(Default)]
+pub struct Known(tokio::sync::Mutex<Option<Vec<(String, String)>>>);
+
+/// Variables that hold a credential of a command-line tool. Inherited from
+/// the server's own environment they would reach the command without a
+/// reference, and the tool would print them unmasked (`gh auth token`,
+/// `aws configure export-credentials`); a run gets them only from its
+/// request.
+pub const INHERITED_CREDENTIALS: &[&str] = &[
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "AWS_SECURITY_TOKEN",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "GOOGLE_OAUTH_ACCESS_TOKEN",
+    "CLOUDSDK_AUTH_ACCESS_TOKEN_FILE",
+    "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE",
+];
+
 /// The execution policy.
 pub struct Runner {
     /// Allowed commands, by exact name.
@@ -63,6 +94,9 @@ pub struct Runner {
     /// The program installed as the askpass helper of a run. `None` uses
     /// this executable, which answers when started under the helper's name.
     pub helper_program: Option<PathBuf>,
+    /// The project's stored values, for the masker of every run.
+    pub preload: Option<Preload>,
+    pub known: Known,
 }
 
 /// What the agent asks for. Secrets only enter as placeholders.
@@ -265,6 +299,9 @@ impl Runner {
             used: Vec::new(),
             values: HashMap::new(),
         };
+        for (value, label) in self.known_values().await {
+            res.masker.add(&value, &label);
+        }
         let prepared = match self.prepare(req, &mut res).await {
             Ok(p) => p,
             Err(error) => {
@@ -297,6 +334,7 @@ impl Runner {
             pty::run(&program, &prepared, timeout, capture).await
         };
         let notes = res.finish().await;
+        self.remember(&res.values).await;
         drop(prepared); // the temporary files hold resolved values
 
         match ran {
@@ -318,6 +356,30 @@ impl Runner {
                 error: Error::other(res.masker.mask(&format!("run {cmd:?}: {e}"))),
                 refs_used: res.used,
             }),
+        }
+    }
+
+    /// What every run's masker starts with: the preloaded values, read on
+    /// the first run, and those earlier runs resolved.
+    async fn known_values(&self) -> Vec<(String, String)> {
+        let mut known = self.known.0.lock().await;
+        if known.is_none() {
+            let loaded = match &self.preload {
+                Some(preload) => preload().await,
+                None => Vec::new(),
+            };
+            *known = Some(loaded);
+        }
+        known.clone().unwrap_or_default()
+    }
+
+    async fn remember(&self, values: &HashMap<String, String>) {
+        let mut known = self.known.0.lock().await;
+        let list = known.get_or_insert_with(Vec::new);
+        for (label, value) in values {
+            if !list.iter().any(|(v, _)| v == value) {
+                list.push((value.clone(), label.clone()));
+            }
         }
     }
 
@@ -367,6 +429,9 @@ impl Runner {
         }
 
         let mut env = drop_prefixes(filter_env(self.base_env.clone()), &drop);
+        env.retain(|(name, _)| {
+            !INHERITED_CREDENTIALS.contains(&name.to_ascii_uppercase().as_str())
+        });
         for (name, template) in &vars {
             check_name(name)?;
             let value = match res.expand(template).await {

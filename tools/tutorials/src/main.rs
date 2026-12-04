@@ -22,6 +22,7 @@ mod harness;
 mod normalize;
 mod tutorials {
     pub mod access;
+    pub mod clis;
     pub mod cloud;
     pub mod console;
     pub mod database;
@@ -54,6 +55,7 @@ const TUTORIALS: &[&Tutorial] = &[
     &tutorials::engines::TUTORIAL,
     &tutorials::hashicorp_vault::TUTORIAL,
     &tutorials::console::TUTORIAL,
+    &tutorials::clis::TUTORIAL,
     &tutorials::database::TUTORIAL,
     &tutorials::cloud::TUTORIAL,
     &tutorials::server::TUTORIAL,

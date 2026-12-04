@@ -14,6 +14,8 @@ tempfile = "3"
 rcgen = "0.14"
 base64 = "0.23"
 getrandom = "0.3"
+# The echo API over TLS, for a client that only calls a local host by HTTPS.
+rustls = "0.23"
 
 [lints]
 workspace = true

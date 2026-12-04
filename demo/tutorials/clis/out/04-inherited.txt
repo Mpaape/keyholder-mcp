@@ -1,0 +1,67 @@
+# Credentials that reach a command without a reference
+
+1. The MCP client started keyholder-mcp with GH_ENTERPRISE_TOKEN and AWS keys in its environment, as a client configuration can. Keyholder does not pass these variables on: a run gets them only from its request.
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"gh","args":["auth","token"]}' keyholder_run '{"command":"aws","args":["configure","export-credentials","--format","env"]}'
+### keyholder_run
+{
+  "exit_code": 1,
+  "refs_used": [],
+  "stderr": "no oauth token found for 127.0.0.1:18443\n",
+  "stdout": ""
+}
+### keyholder_run
+{
+  "exit_code": 253,
+  "refs_used": [],
+  "stderr": "\naws: [ERROR]: An error occurred (Configuration): Unable to retrieve credentials: no credentials found\n",
+  "stdout": ""
+}
+--- stderr
+<timestamp> audit cmd="gh" refs=[] exit=1 dur=<duration> status=ok
+<timestamp> audit cmd="aws" refs=[] exit=253 dur=<duration> status=ok
+exit_code=0
+
+2. The person logged in to gh and to the AWS CLI on this machine, outside Keyholder. Those values are not in the vault: Keyholder does not know them, and a command that prints them shows them.
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"gh","args":["auth","token"]}' keyholder_run '{"command":"aws","args":["configure","get","aws_secret_access_key"]}'
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [],
+  "stderr": "",
+  "stdout": "gh-fake-token-of-the-machine-login\n"
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [],
+  "stderr": "",
+  "stdout": "aws-fake-secret-of-the-machine-login\n"
+}
+--- stderr
+<timestamp> audit cmd="gh" refs=[] exit=0 dur=<duration> status=ok
+<timestamp> audit cmd="aws" refs=[] exit=0 dur=<duration> status=ok
+exit_code=0
+
+3. The same, with the MCP server given configuration directories of its own (GH_CONFIG_DIR, AWS_SHARED_CREDENTIALS_FILE, AWS_CONFIG_FILE, CLOUDSDK_CONFIG in the client's configuration): the commands it runs do not see the machine's logins.
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"gh","args":["auth","token"]}' keyholder_run '{"command":"aws","args":["configure","get","aws_secret_access_key"]}'
+### keyholder_run
+{
+  "exit_code": 1,
+  "refs_used": [],
+  "stderr": "no oauth token found for 127.0.0.1:18443\n",
+  "stdout": ""
+}
+### keyholder_run
+{
+  "exit_code": 1,
+  "refs_used": [],
+  "stderr": "",
+  "stdout": ""
+}
+--- stderr
+<timestamp> audit cmd="gh" refs=[] exit=1 dur=<duration> status=ok
+<timestamp> audit cmd="aws" refs=[] exit=1 dur=<duration> status=ok
+exit_code=0

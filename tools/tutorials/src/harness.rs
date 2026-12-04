@@ -389,6 +389,20 @@ impl Ctx {
         Ok(())
     }
 
+    /// Starts the echo API over TLS, with a certificate of its own that
+    /// every command of the run trusts: Go programs through SSL_CERT_FILE,
+    /// gcloud through its custom CA setting.
+    pub fn tls_echo_server(&mut self, port: u16) -> Result<()> {
+        let (echo, pem) =
+            Echo::start_tls(port).map_err(|e| format!("TLS echo on 127.0.0.1:{port}: {e}"))?;
+        let ca = self.work().join("echo-ca.pem");
+        std::fs::write(&ca, pem)?;
+        self.set_env("SSL_CERT_FILE", &ca);
+        self.set_env("CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE", &ca);
+        self.echo = Some(echo);
+        Ok(())
+    }
+
     /// Whether the echo API received exactly this Authorization header.
     pub fn server_saw(&self, header: &str) -> &'static str {
         match &self.echo {
