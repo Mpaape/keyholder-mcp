@@ -85,12 +85,15 @@ One Rust crate. `src/main.rs` is the `keyholder-mcp` binary (the server, `exec` 
 
 | Path | Responsibility | Depends on |
 | --- | --- | --- |
-| `src/main.rs` | Picks the server, `exec` or `stash`; reads the configuration; removes the token variables from its own environment | everything below |
+| `src/main.rs` | Picks the server, `exec`, `stash` or the askpass helper; reads the configuration; removes the token variables from its own environment | everything below |
 | `src/server.rs` | Opens the session, serves the three MCP tools, writes the audit line, wires the runner to the vault | `runner`, `bao`, `inbox`, `config`, `rmcp` |
-| `src/runner.rs` | Allow list, placeholder expansion, exec without shell, environment filter, limits | `refs`, `mask` |
-| `src/bao.rs` | OpenBao client: unwrap, KV v2 read, listing, status, dynamic reads and lease revocation, the session's temporary values, clean errors | `refs`, `reqwest` |
-| `src/refs.rs` | `vault://path/KEY`, `bao://path#field`, `kh://id` and `{{...}}` parsing, scope check | `regex` |
-| `src/mask.rs` | Replaces known values with `[hidden:<ref>]` | standard library |
+| `src/runner.rs` | Allow list, placeholder expansion, what the child gets (arguments, environment, files, standard input), exec without shell, environment filter, limits | `refs`, `mask`, `askpass` |
+| `src/runner/agent.rs` | An ssh-agent for one run, for `ssh_keys` | `ssh-agent`, `ssh-add` |
+| `src/askpass.rs` | The answers of `askpass`, and the helper ssh, sudo and git run to get them | `serde_json` |
+| `src/provider.rs` | Stores outside the vault: runs the operator's command for an `ext://` reference | standard library |
+| `src/bao.rs` | OpenBao client: unwrap or log in, KV v2 read, listing, status, dynamic reads and writes with lease revocation, the session's temporary values, clean errors | `refs`, `reqwest` |
+| `src/refs.rs` | `vault://path/KEY`, `bao://path?params#field`, `kh://id`, `ext://provider/entry` and `{{...}}` parsing, scope check | `regex` |
+| `src/mask.rs` | Replaces known values, and their common encodings, with `[hidden:<ref>]` | `base64` |
 | `src/exec.rs` | `keyholder-mcp exec`: a service with secrets in its environment | `bao`, `refs`, `runner` (environment filter) |
 | `src/stash.rs` | `keyholder-mcp stash`: recognizes a `/kh` line, answers the prompt hook with a block, reads a value typed in a terminal | `inbox` |
 | `src/inbox.rs` | The Unix socket between `stash` and the server: private directory, same-user check, one value in, one reference out | `bao` |

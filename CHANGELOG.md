@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-04
 
 ### Added
 
@@ -25,7 +25,7 @@
 
 ### Changed
 
-- Rewritten in Rust. Same tools, same variables, same outputs: the tutorials' recorded outputs are byte for byte the same, except a note in the masking tutorial that named a Go package and the message for a vault certificate that is not trusted, which now reads `cannot reach the vault at <addr>: its certificate is not trusted; set BAO_CACERT to the CA certificate that signed the vault's certificate`. No Go or Python source is left.
+- Rewritten in Rust. Same tools and the same variables. The tutorials that existed kept their recorded outputs byte for byte, except the masking tutorial (base64 is masked now, and its note named a Go package) and the message for a vault certificate that is not trusted, which now reads `cannot reach the vault at <addr>: its certificate is not trusted; set BAO_CACERT to the CA certificate that signed the vault's certificate`. No Go or Python source is left.
 - MCP through `rmcp`, the official Rust SDK. The vault through OpenBao's HTTP API, called directly with `reqwest` over `rustls`.
 - Release binaries: the same six platforms and archive names. The Linux binaries need glibc 2.35 or later (Ubuntu 22.04+, Debian 12+); they are no longer fully static.
 - The vault client reads `BAO_ADDR`, `BAO_TOKEN`, `BAO_WRAPPING_TOKEN`, `BAO_NAMESPACE`, `BAO_CACERT`, `BAO_CAPATH`, `BAO_CLIENT_CERT`, `BAO_CLIENT_KEY`, `BAO_SKIP_VERIFY` and `BAO_CLIENT_TIMEOUT`, each with its `VAULT_` spelling as a fallback. Other variables of the `bao` CLI (for example `BAO_TLS_SERVER_NAME`, `BAO_MAX_RETRIES`) are not read.
