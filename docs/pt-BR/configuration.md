@@ -131,6 +131,20 @@ O comando roda **sem shell**: `exec` com a lista de argumentos, e stdin no dispo
 
 Erros (não permitido, fora do escopo, referência inexistente, acesso negado) voltam como erro da tool, com uma mensagem que o agente consegue usar, sem URLs nem corpo de resposta do cofre.
 
+## Login no cofre
+
+Um token embrulhado (`BAO_WRAPPING_TOKEN`) ou simples (`BAO_TOKEN`) é uma sessão que outra pessoa abriu. O Keyholder também pode abrir a própria, com um método de login do cofre. O primeiro grupo de variáveis definido decide o método:
+
+| Variáveis | Método | Mount |
+| --- | --- | --- |
+| `BAO_ROLE_ID` e `BAO_SECRET_ID` | AppRole | `approle` |
+| `BAO_ROLE_ID` e `BAO_WRAPPING_TOKEN` | AppRole, com o secret id embrulhado: uso único | `approle` |
+| `BAO_USERNAME` e `BAO_PASSWORD` | userpass; LDAP com `BAO_AUTH_MOUNT=ldap` | `userpass` |
+| `BAO_ROLE` e `BAO_JWT` ou `BAO_JWT_FILE` | JWT; uma service account do Kubernetes com `BAO_AUTH_MOUNT=kubernetes` e `BAO_JWT_FILE` no token montado | `jwt` |
+| `BAO_AUTH_METHOD=cert`, com `BAO_CLIENT_CERT` e `BAO_CLIENT_KEY` | Certificado TLS de cliente; `BAO_ROLE` indica a role do certificado, se houver | `cert` |
+
+`BAO_AUTH_MOUNT` indica o mount de autenticação quando ele não é o da tabela. A sessão dura o que o cofre concede àquele login. `BAO_SECRET_ID`, `BAO_PASSWORD` e `BAO_JWT` são removidas do ambiente do servidor na inicialização, como as variáveis de token, e cada uma tem a grafia `VAULT_`. O [tutorial de login no cofre](tutorials/vault-logins.md) roda AppRole e userpass contra um OpenBao real; os métodos JWT, Kubernetes e certificado são cobertos só por testes unitários.
+
 ## Provedores
 
 Um provedor é um cofre fora do OpenBao que tem ferramenta de linha de comando: um gerenciador de senhas, as chaves do sistema operacional, um gerenciador de segredos de nuvem. Você o define com uma variável, `KEYHOLDER_PROVIDER_<NOME>`, cujo valor é o comando que imprime uma entrada, como lista JSON, com `{key}` onde vai o nome da entrada:

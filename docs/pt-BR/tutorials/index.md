@@ -13,6 +13,7 @@ Valores que mudam entre execuções aparecem pela forma: `<timestamp>`, `<durati
 | [Logins](logins.md) | 1. o ssh pede uma senha, respondida pelo askpass; 2. uma chave privada num ssh-agent que dura uma execução; 3. sudo, por askpass e pela entrada padrão; 4. su; 5. git por SSH; 6. HTTP Basic, mascarado em base64 |
 | [Entregar um segredo no chat](handover.md) | 1. o usuário digita `/kh <valor>`, o agente lista e usa por referência; 2. o valor expira depois de `KEYHOLDER_TEMP_TTL`; 3. outra sessão não consegue listar nem usar; 4. outras linhas passam intactas, e uma linha `/kh` é barrada mesmo quando não pode ser guardada |
 | [Um gerenciador de senhas como cofre](providers.md) | 1. uma entrada do `pass` usada pelo nome, sem cofre; 2. um campo de uma entrada em JSON; 3. uma entrada ou um provedor que não existe |
+| [Login no cofre](vault-logins.md) | 1. uma sessão aberta por AppRole; 2. AppRole com o secret id embrulhado, de uso único; 3. um usuário e uma senha, e a senha errada recusada |
 | [Credenciais de nuvem](cloud.md) | 1. o humano habilita o engine da AWS; 2. o agente vê o caminho dinâmico; 3. a AWS CLI roda com uma credencial criada para a execução e revogada depois; 4. caminhos fora da lista são recusados; 5. o gcloud recebe o token por um arquivo temporário |
 | [Cofre persistente](server.md) | 1. inicializar uma vez, destrancar com 2 de 3 chaves; 2. configurar e revogar o token root; 3. Keyholder por TLS, e recusado sem a CA; 4. um reinício tranca o cofre, o token embrulhado sobrevive; 5. backup por snapshot |
 

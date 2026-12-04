@@ -131,6 +131,20 @@ The command runs **without a shell**: `exec` with the argument list, and stdin f
 
 Errors (not allowed, out of scope, missing reference, access denied) come back as tool errors with a message the agent can act on, without URLs or vault response bodies.
 
+## Logging in to the vault
+
+A wrapped token (`BAO_WRAPPING_TOKEN`) or a plain one (`BAO_TOKEN`) is a session someone else opened. Keyholder can also open its own, with a login method of the vault. The first group of variables that is set decides the method:
+
+| Variables | Method | Mount |
+| --- | --- | --- |
+| `BAO_ROLE_ID` and `BAO_SECRET_ID` | AppRole | `approle` |
+| `BAO_ROLE_ID` and `BAO_WRAPPING_TOKEN` | AppRole, with the secret id wrapped: single use | `approle` |
+| `BAO_USERNAME` and `BAO_PASSWORD` | userpass; LDAP with `BAO_AUTH_MOUNT=ldap` | `userpass` |
+| `BAO_ROLE` and `BAO_JWT` or `BAO_JWT_FILE` | JWT; a Kubernetes service account with `BAO_AUTH_MOUNT=kubernetes` and `BAO_JWT_FILE` at the mounted token | `jwt` |
+| `BAO_AUTH_METHOD=cert`, with `BAO_CLIENT_CERT` and `BAO_CLIENT_KEY` | TLS client certificate; `BAO_ROLE` names the certificate role, if any | `cert` |
+
+`BAO_AUTH_MOUNT` names the auth mount when it is not the one in the table. The session lasts what the vault grants to that login. `BAO_SECRET_ID`, `BAO_PASSWORD` and `BAO_JWT` are removed from the server's environment at startup, like the token variables, and each has its `VAULT_` spelling. The [vault logins tutorial](tutorials/vault-logins.md) runs AppRole and userpass against a real OpenBao; the JWT, Kubernetes and certificate methods are covered by unit tests only.
+
 ## Providers
 
 A provider is a store outside the vault that has a command-line tool: a password manager, the operating system's keychain, a cloud secret manager. You define it with one variable, `KEYHOLDER_PROVIDER_<NAME>`, whose value is the command that prints one entry, as a JSON list, with `{key}` where the entry's name goes:

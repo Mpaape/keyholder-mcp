@@ -129,6 +129,11 @@ pub const SECTIONS: &[Section] = &[
                 "Um gerenciador de senhas como cofre",
             ),
             page(
+                "tutorials/vault-logins.md",
+                "Logging in to the vault",
+                "Login no cofre",
+            ),
+            page(
                 "tutorials/cloud.md",
                 "Cloud credentials",
                 "Credenciais de nuvem",

@@ -13,6 +13,7 @@ Values that change between runs are shown by their shape: `<timestamp>`, `<durat
 | [Logins](logins.md) | 1. ssh asks for a password, answered through askpass; 2. a private key in an ssh-agent that lives for one run; 3. sudo, by askpass and by standard input; 4. su; 5. git over SSH; 6. HTTP Basic, masked in base64 |
 | [Handing over a secret](handover.md) | 1. the user types `/kh <value>`, the agent lists it and uses it by reference; 2. the value expires after `KEYHOLDER_TEMP_TTL`; 3. another session cannot list or use it; 4. other lines pass untouched, and a `/kh` line is stopped even when it cannot be kept |
 | [A password manager as the store](providers.md) | 1. an entry of `pass` used by name, with no vault; 2. a field of a JSON entry; 3. an entry or a provider that does not exist |
+| [Logging in to the vault](vault-logins.md) | 1. a session opened by AppRole; 2. AppRole with a wrapped secret id, single use; 3. a user and a password, and a wrong password refused |
 | [Cloud credentials](cloud.md) | 1. the human enables the AWS engine; 2. the agent sees the dynamic path; 3. the AWS CLI runs with a credential made for the run and revoked after it; 4. unlisted paths are refused; 5. gcloud gets its token from a temporary file |
 | [Persistent vault](server.md) | 1. initialize once, unseal with 2 of 3 keys; 2. set up, then revoke the root token; 3. Keyholder over TLS, and refused without the CA; 4. a restart seals the vault, the wrapped token survives; 5. snapshot backup |
 

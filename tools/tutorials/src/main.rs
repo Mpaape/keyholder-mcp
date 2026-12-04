@@ -30,6 +30,7 @@ mod tutorials {
     pub mod providers;
     pub mod quickstart;
     pub mod server;
+    pub mod vault_logins;
 }
 
 use std::path::{Path, PathBuf};
@@ -45,6 +46,7 @@ const TUTORIALS: &[&Tutorial] = &[
     &tutorials::handover::TUTORIAL,
     &tutorials::logins::TUTORIAL,
     &tutorials::providers::TUTORIAL,
+    &tutorials::vault_logins::TUTORIAL,
     &tutorials::cloud::TUTORIAL,
     &tutorials::server::TUTORIAL,
 ];
