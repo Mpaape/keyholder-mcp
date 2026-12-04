@@ -8,7 +8,7 @@
 | Um compilador C | qualquer | A biblioteca de TLS (`aws-lc`) é compilada a partir do código-fonte |
 | OpenBao (`bao`) | 2.7.x testado | Tutoriais e testes manuais |
 | `curl` | qualquer | O comando que o agente roda nos tutoriais (`python3` também, só no tutorial de mascaramento) |
-| Docker | qualquer | Gerar o site de documentação |
+| Docker | qualquer | O tutorial de logins, que roda num contêiner com contas e servidor SSH próprios |
 
 ## Primeira compilação
 
@@ -36,6 +36,7 @@ cargo build --release --locked --bins     # target/release/keyholder-mcp e targe
 | `tests/fixtures/kh_helper.rs` | O exemplo `kh-helper`, o processo filho dos testes do runner e do `exec` |
 | `tools/attribution-guard/` | O guard de atribuição do mantenedor: os hooks do git e do editor e o workflow do GitHub |
 | `tools/tutorials/` | `kh-tutorials`: os tutoriais executáveis e o que os roda |
+| `tools/site/` | `kh-site`: gera o site de documentação |
 | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | O crate, as dependências travadas e a toolchain fixada |
 | `deploy/` | Políticas de exemplo do OpenBao, a configuração do servidor e a interface do cofre com tema |
 | `demo/tutorials/` | As transcrições dos tutoriais: `out/` (a última execução) e `expected/` (gravada) |
@@ -65,14 +66,13 @@ Quando uma mudança altera uma saída de propósito, rode o tutorial, revise `ou
 
 ## Site de documentação
 
-O site é [MkDocs Material](https://squidfunk.github.io/mkdocs-material/) num contêiner fixado por digest (`scripts/docs/image.lock`):
+O site é gerado pelo `kh-site` (`tools/site/`), um gerador pequeno do próprio projeto: Markdown de `docs/`, a navegação em `tools/site/src/nav.rs`, a aparência em `tools/site/src/style.rs`. Sem Python, sem contêiner.
 
 ```bash
-scripts/docs/build.sh     # gera ./site com --strict
-scripts/docs/serve.sh     # http://127.0.0.1:8000 com recarga automática
+cargo run -p kh-site -- build     # grava ./site
 ```
 
-As páginas de tutorial incluem os arquivos de `demo/tutorials/*/expected/` na geração, então as saídas no site são sempre as conferidas. Cada página em inglês tem uma equivalente em `docs/pt-BR/`; altere as duas no mesmo pull request.
+Abra `site/index.html` num navegador. A geração falha quando uma página da navegação falta em um dos idiomas, quando um link entre páginas aponta para uma página ou um título que não existe, ou quando falta uma transcrição incluída. As páginas de tutorial incluem os arquivos de `demo/tutorials/*/expected/` na geração, então as saídas no site são sempre as conferidas. Cada página em inglês tem uma equivalente em `docs/pt-BR/`; altere as duas no mesmo pull request.
 
 ## CI
 

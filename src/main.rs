@@ -17,7 +17,7 @@ use keyholder_mcp::bao::{self, TOKEN_VARS};
 use keyholder_mcp::clock::log;
 use keyholder_mcp::config::Config;
 use keyholder_mcp::server::{Keyholder, VERSION};
-use keyholder_mcp::{exec, stash};
+use keyholder_mcp::{askpass, exec, stash};
 
 const USAGE: &str = "usage: keyholder-mcp [--version]
        keyholder-mcp exec [-e NAME=TEMPLATE]... -- command [args...]
@@ -27,6 +27,11 @@ With no arguments, serves MCP over stdio. Configuration comes from the
 environment: BAO_ADDR, BAO_WRAPPING_TOKEN, KEYHOLDER_SCOPE, KEYHOLDER_ALLOW.";
 
 fn main() -> ExitCode {
+    // Started by ssh, sudo or git as the askpass helper of a run: answer the
+    // question and nothing else.
+    if askpass::invoked_as_helper() {
+        return exit_code(askpass::run());
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         None | Some("exec") => {}

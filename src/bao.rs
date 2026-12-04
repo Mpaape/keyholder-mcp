@@ -22,9 +22,50 @@ pub const ENV_WRAPPING_TOKEN: &str = "BAO_WRAPPING_TOKEN";
 /// Plain token; accepted for local testing.
 pub const ENV_TOKEN: &str = "BAO_TOKEN";
 
-/// Variables that carry a vault token. `main` removes them from this
-/// process's environment before anything else starts.
-pub const TOKEN_VARS: [&str; 3] = [ENV_WRAPPING_TOKEN, ENV_TOKEN, "VAULT_TOKEN"];
+/// Variables that carry a vault token or what logs in for one. `main`
+/// removes them from this process's environment before anything else starts.
+pub const TOKEN_VARS: [&str; 10] = [
+    ENV_WRAPPING_TOKEN,
+    ENV_TOKEN,
+    "VAULT_TOKEN",
+    "VAULT_WRAPPING_TOKEN",
+    "BAO_SECRET_ID",
+    "VAULT_SECRET_ID",
+    "BAO_PASSWORD",
+    "VAULT_PASSWORD",
+    "BAO_JWT",
+    "VAULT_JWT",
+];
+
+/// A way to log in to the vault, for a session token of this process's own.
+#[derive(Clone)]
+pub enum Login {
+    /// AppRole: the role's id and its secret id. Without a secret id, the
+    /// wrapping token is taken as a wrapped one.
+    AppRole {
+        role_id: String,
+        secret_id: Option<String>,
+    },
+    /// A user and a password: the userpass method, or LDAP on its mount.
+    Password { username: String, password: String },
+    /// A signed token the vault can verify: a JWT role, or a Kubernetes
+    /// service account on its mount.
+    Jwt { role: String, jwt: String },
+    /// The TLS client certificate of the connection itself.
+    Cert { name: Option<String> },
+}
+
+impl Login {
+    /// The auth mount each method has unless the operator names another.
+    fn default_mount(&self) -> &'static str {
+        match self {
+            Login::AppRole { .. } => "approle",
+            Login::Password { .. } => "userpass",
+            Login::Jwt { .. } => "jwt",
+            Login::Cert { .. } => "cert",
+        }
+    }
+}
 
 const DENIED: &str = "access denied by the vault: token expired or revoked, or the policy does not allow this path; renew access outside the chat";
 const NOT_FOUND: &str = "reference not found";
@@ -41,6 +82,10 @@ pub struct Config {
     pub addr: String,
     pub token: Option<String>,
     pub wrapping_token: Option<String>,
+    /// A login method, used instead of a ready token.
+    pub login: Option<Login>,
+    /// The auth mount of the login method, when it is not the default one.
+    pub auth_mount: Option<String>,
     pub namespace: Option<String>,
     pub ca_cert: Option<PathBuf>,
     pub ca_path: Option<PathBuf>,
@@ -56,6 +101,8 @@ impl Default for Config {
             addr: "https://127.0.0.1:8200".into(),
             token: None,
             wrapping_token: None,
+            login: None,
+            auth_mount: None,
             namespace: None,
             ca_cert: None,
             ca_path: None,
@@ -85,6 +132,28 @@ impl Config {
         }
         c.token = var("TOKEN");
         c.wrapping_token = var("WRAPPING_TOKEN");
+        c.auth_mount = var("AUTH_MOUNT");
+        // A token in a file: what a platform mounts into the process, such
+        // as a Kubernetes service-account token.
+        let jwt = var("JWT").or_else(|| {
+            var("JWT_FILE")
+                .and_then(|path| std::fs::read_to_string(path).ok())
+                .map(|text| text.trim().to_owned())
+        });
+        c.login = if let Some(role_id) = var("ROLE_ID") {
+            Some(Login::AppRole {
+                role_id,
+                secret_id: var("SECRET_ID"),
+            })
+        } else if let (Some(username), Some(password)) = (var("USERNAME"), var("PASSWORD")) {
+            Some(Login::Password { username, password })
+        } else if let (Some(role), Some(jwt)) = (var("ROLE"), jwt) {
+            Some(Login::Jwt { role, jwt })
+        } else if var("AUTH_METHOD").as_deref() == Some("cert") {
+            Some(Login::Cert { name: var("ROLE") })
+        } else {
+            None
+        };
         c.namespace = var("NAMESPACE");
         c.ca_cert = var("CACERT").map(PathBuf::from);
         c.ca_path = var("CAPATH").map(PathBuf::from);
@@ -375,6 +444,15 @@ impl Store {
     pub async fn open(cfg: &Config, mount: &str, scope: &str) -> Result<Self> {
         let mut c = Client::new(cfg)?;
         let mut expires_at = None;
+        if let Some(login) = &cfg.login {
+            expires_at = log_in(&mut c, login, cfg).await?;
+            return Ok(Self {
+                c,
+                mount: mount.trim_matches('/').to_owned(),
+                scope: scope.trim_matches('/').to_owned(),
+                expires_at,
+            });
+        }
         match (&cfg.wrapping_token, &cfg.token) {
             (Some(wrapped), _) => {
                 // The wrapped token authenticates its own unwrap.
@@ -658,6 +736,94 @@ impl Store {
     }
 }
 
+/// Logs in with the method the operator configured and keeps the token the
+/// vault answers with. Returns when that token expires, if the vault says.
+async fn log_in(c: &mut Client, login: &Login, cfg: &Config) -> Result<Option<SystemTime>> {
+    let mount = cfg
+        .auth_mount
+        .as_deref()
+        .unwrap_or(login.default_mount())
+        .trim_matches('/');
+    crate::refs::valid_path(mount).map_err(|e| e.context("BAO_AUTH_MOUNT"))?;
+    let what = format!("log in ({mount})");
+    let (path, body) = match login {
+        Login::AppRole { role_id, secret_id } => {
+            let secret_id = match (secret_id, &cfg.wrapping_token) {
+                (Some(secret_id), _) => secret_id.clone(),
+                // The secret id arrives wrapped: single use, like a wrapped token.
+                (None, Some(wrapped)) => {
+                    c.token = Some(wrapped.clone());
+                    let unwrapped = c.call(Method::PUT, "sys/wrapping/unwrap", None).await;
+                    c.token = None;
+                    let sec = match unwrapped {
+                        Ok(sec) => sec,
+                        Err(e) => return Err(unwrap_err(c, e).await),
+                    };
+                    sec["data"]["secret_id"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .ok_or_else(|| {
+                            Error::other("the wrapped value does not contain an AppRole secret id")
+                        })?
+                        .to_owned()
+                }
+                (None, None) => {
+                    return Err(Error::other(format!(
+                        "{what}: AppRole needs BAO_SECRET_ID, or {ENV_WRAPPING_TOKEN} holding a wrapped secret id"
+                    )));
+                }
+            };
+            (
+                format!("auth/{mount}/login"),
+                json!({ "role_id": role_id, "secret_id": secret_id }),
+            )
+        }
+        Login::Password { username, password } => {
+            crate::refs::valid_key(username).map_err(|e| e.context("BAO_USERNAME"))?;
+            (
+                format!("auth/{mount}/login/{username}"),
+                json!({ "password": password }),
+            )
+        }
+        Login::Jwt { role, jwt } => (
+            format!("auth/{mount}/login"),
+            json!({ "role": role, "jwt": jwt }),
+        ),
+        Login::Cert { name } => (
+            format!("auth/{mount}/login"),
+            match name {
+                Some(name) => json!({ "name": name }),
+                None => json!({}),
+            },
+        ),
+    };
+    let sec = c
+        .call(Method::POST, &path, Some(&body))
+        .await
+        .map_err(|e| {
+            let e = match e {
+                // The vault answers 400 to a wrong credential on these paths.
+                CallError::Status(400) => Error::new(
+                    Kind::Denied,
+                    format!("{what}: the vault refused the credentials"),
+                ),
+                other => clean_err(&what, other),
+            };
+            Error::new(e.kind(), e.to_string())
+        })?;
+    let auth = &sec["auth"];
+    let Some(token) = auth["client_token"].as_str().filter(|t| !t.is_empty()) else {
+        return Err(Error::other(format!(
+            "{what}: the vault's answer has no token"
+        )));
+    };
+    c.token = Some(token.to_owned());
+    Ok(auth["lease_duration"]
+        .as_u64()
+        .filter(|secs| *secs > 0)
+        .map(|secs| SystemTime::now() + Duration::from_secs(secs)))
+}
+
 /// A cubbyhole failure, with what the administrator must change when the
 /// session token is not allowed to use its own cubbyhole.
 fn temp_err(what: &str, err: CallError) -> Error {
@@ -717,22 +883,47 @@ impl Run {
         match r.kind {
             RefKind::Stored => return self.s.resolve(r).await,
             RefKind::Temporary => return self.s.temp_value(&r.path).await,
+            RefKind::External => {
+                return Err(Error::new(
+                    Kind::Invalid,
+                    "an ext:// reference is resolved by its provider, not by the vault",
+                ));
+            }
             RefKind::Dynamic => {}
         }
-        if !self.dynamic.contains_key(&r.path) {
-            let sec = self
-                .s
-                .c
-                .read(&r.path)
-                .await
-                .map_err(|e| clean_err(&format!("read {}", r.path), e))?;
-            let sec = sec.ok_or_else(not_found)?;
+        // One request per path and parameters, so the fields of one answer
+        // belong together: a certificate and its private key.
+        let source = r.source();
+        if !self.dynamic.contains_key(&source) {
+            let sec = if r.params.is_empty() {
+                self.s
+                    .c
+                    .read(&r.path)
+                    .await
+                    .map_err(|e| clean_err(&format!("read {}", r.path), e))?
+                    .ok_or_else(not_found)?
+            } else {
+                // With parameters the engine is asked to make the secret.
+                let body: serde_json::Map<String, Value> = r
+                    .params
+                    .iter()
+                    .map(|(name, value)| (name.clone(), Value::String(value.clone())))
+                    .collect();
+                self.s
+                    .c
+                    .call(Method::POST, &r.path, Some(&Value::Object(body)))
+                    .await
+                    .map_err(|e| match e {
+                        CallError::Status(404) => not_found(),
+                        other => clean_err(&format!("write {}", r.path), other),
+                    })?
+            };
             if let Some(lease) = sec["lease_id"].as_str().filter(|l| !l.is_empty()) {
                 self.leases.push((lease.to_owned(), r.path.clone()));
             }
-            self.dynamic.insert(r.path.clone(), sec["data"].clone());
+            self.dynamic.insert(source.clone(), sec["data"].clone());
         }
-        match &self.dynamic[&r.path][&r.key] {
+        match &self.dynamic[&source][&r.key] {
             Value::String(s) if !s.is_empty() => Ok(s.clone()),
             Value::String(_) | Value::Null => Err(not_found()),
             v @ (Value::Bool(_) | Value::Number(_)) => Ok(v.to_string()),

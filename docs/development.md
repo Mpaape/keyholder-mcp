@@ -8,7 +8,7 @@
 | A C compiler | any | The TLS library (`aws-lc`) is compiled from source |
 | OpenBao (`bao`) | 2.7.x tested | Tutorials and manual tests |
 | `curl` | any | The command the agent runs in the tutorials (`python3` too, for the masking tutorial only) |
-| Docker | any | Building the documentation site |
+| Docker | any | The logins tutorial, which runs in a container with accounts and an SSH server of its own |
 
 ## First build
 
@@ -36,6 +36,7 @@ cargo build --release --locked --bins     # target/release/keyholder-mcp and tar
 | `tests/fixtures/kh_helper.rs` | The `kh-helper` example, the child process of the runner and `exec` tests |
 | `tools/attribution-guard/` | The maintainer's attribution guard: the git and editor hooks and the GitHub workflow |
 | `tools/tutorials/` | `kh-tutorials`: the executable tutorials and what runs them |
+| `tools/site/` | `kh-site`: builds the documentation site |
 | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | The crate, its locked dependencies and the pinned toolchain |
 | `deploy/` | Example OpenBao policies, the server configuration and the themed vault UI |
 | `demo/tutorials/` | The tutorials' transcripts: `out/` (the last run) and `expected/` (recorded) |
@@ -65,14 +66,13 @@ When a change alters an output on purpose, run the tutorial, review `out/`, reco
 
 ## Documentation site
 
-The site is [MkDocs Material](https://squidfunk.github.io/mkdocs-material/) in a container pinned by digest (`scripts/docs/image.lock`):
+The site is built by `kh-site` (`tools/site/`), a small generator of the project's own: Markdown from `docs/`, the navigation from `tools/site/src/nav.rs`, the look from `tools/site/src/style.rs`. No Python, no container.
 
 ```bash
-scripts/docs/build.sh     # builds ./site with --strict
-scripts/docs/serve.sh     # http://127.0.0.1:8000 with live reload
+cargo run -p kh-site -- build     # writes ./site
 ```
 
-Tutorial pages include the files in `demo/tutorials/*/expected/` at build time, so the outputs on the site are always the checked ones. Every English page has a Portuguese counterpart under `docs/pt-BR/`; change both in the same pull request.
+Open `site/index.html` in a browser. The build fails when a page of the navigation is missing in either language, when a link between pages points at a page or a heading that does not exist, or when an included transcript is missing. Tutorial pages include the files in `demo/tutorials/*/expected/` at build time, so the outputs on the site are always the checked ones. Every English page has a Portuguese counterpart under `docs/pt-BR/`; change both in the same pull request.
 
 ## CI
 

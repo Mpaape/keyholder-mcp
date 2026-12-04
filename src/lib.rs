@@ -6,11 +6,14 @@
 //! - [`runner`]: runs an allowed command with the values resolved at
 //!   execution time and masked in the output
 //! - [`mask`]: hides known values in text
+//! - [`provider`]: secrets kept outside the vault, behind a command
 //! - [`server`]: the MCP tools
+//! - [`askpass`]: answers ssh, sudo and git when they ask for a password
 //! - [`exec`]: launches a service with secrets in its environment
 //! - [`stash`] and [`inbox`]: a value typed in the chat (`/kh`) reaches the
 //!   session without passing through the model
 
+pub mod askpass;
 pub mod bao;
 pub mod clock;
 pub mod config;
@@ -18,6 +21,7 @@ pub mod error;
 pub mod exec;
 pub mod inbox;
 pub mod mask;
+pub mod provider;
 pub mod refs;
 pub mod runner;
 pub mod server;

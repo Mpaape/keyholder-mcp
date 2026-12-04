@@ -12,7 +12,7 @@ O MCP é a interface de descoberta e chamada. Quem protege e injeta os segredos 
 
 - Não protege contra um agente deliberadamente hostil rodando com o seu usuário do sistema.
 - "Não exposto ao modelo" não quer dizer "nenhum processo toca o segredo": o processo executado recebe o valor. Cada modo de execução declara a sua garantia ([Modelo de segurança](security.md#modos-de-execucao)).
-- O mascaramento da saída é uma defesa, não uma garantia matemática: um valor codificado escapa.
+- O mascaramento da saída é uma defesa, não uma garantia matemática: cobre o valor e suas codificações comuns, e um valor transformado de outro jeito escapa.
 - Fora do escopo: gerenciar IAM da AWS ou do GCP, uso em equipe, monetização.
 
 ## 3. Decisão de base

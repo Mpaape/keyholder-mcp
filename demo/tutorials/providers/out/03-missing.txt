@@ -1,0 +1,15 @@
+# An entry or a provider that does not exist: a clear refusal, and nothing the tool printed
+
+$ KEYHOLDER_PROVIDER_PASS='["pass","show","{key}"]' khcall keyholder_run '{"command":"curl","args":["-sS","-H","X-Pass: {{ext://pass/work/no-such-entry}}","http://127.0.0.1:18080/"]}' keyholder_run '{"command":"curl","args":["-sS","-H","X-Pass: {{ext://onepassword/work/api}}","http://127.0.0.1:18080/"]}' keyholder_run '{"command":"curl","args":["-sS","-H","X-Pass: {{vault://my-project/dev/API_TOKEN}}","http://127.0.0.1:18080/"]}'
+### keyholder_run
+error: ext://pass/work/no-such-entry: provider pass did not return the entry (exit code 1)
+### keyholder_run
+error: ext://onepassword/work/api: no provider named "onepassword" (defined: pass)
+### keyholder_run
+error: vault://my-project/dev/API_TOKEN: no session with the vault; a human must renew access outside the chat
+--- stderr
+<timestamp> no session with the vault (no token: set BAO_WRAPPING_TOKEN (preferred) or BAO_TOKEN); ext:// references to the providers still work
+<timestamp> audit cmd="curl" refs=[] exit=0 dur=<duration> status=error: ext://pass/work/no-such-entry: provider pass did not return the entry (exit code 1)
+<timestamp> audit cmd="curl" refs=[] exit=0 dur=<duration> status=error: ext://onepassword/work/api: no provider named "onepassword" (defined: pass)
+<timestamp> audit cmd="curl" refs=[] exit=0 dur=<duration> status=error: vault://my-project/dev/API_TOKEN: no session with the vault; a human must renew access outside the chat
+exit_code=1

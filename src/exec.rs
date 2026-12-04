@@ -133,14 +133,17 @@ pub async fn run(args: &[String], cfg: &Config, vault: &bao::Config) -> i32 {
 }
 
 /// The session of one launch: what must be released when the child exits.
+/// There is none when every reference is an `ext://` one.
 struct Launch {
-    run: bao::Run,
+    run: Option<bao::Run>,
 }
 
 impl Launch {
     async fn finish(mut self) {
-        for note in self.run.finish().await {
-            log(note);
+        if let Some(run) = &mut self.run {
+            for note in run.finish().await {
+                log(note);
+            }
         }
     }
 }
@@ -151,16 +154,21 @@ async fn prepare(
     cfg: &Config,
     vault: &bao::Config,
 ) -> Result<(Launch, Vec<(String, String)>, Vec<Ref>)> {
-    let store = Store::open(vault, &cfg.mount, &cfg.scope)
-        .await
-        .map_err(|e| e.context("session not opened"))?;
-    let mut launch = Launch {
-        run: Arc::new(store).begin(),
+    // A launch whose references are all ext:// ones needs no vault.
+    let run = if inv.specs.iter().any(|spec| refs::needs_vault(spec)) {
+        let store = Store::open(vault, &cfg.mount, &cfg.scope)
+            .await
+            .map_err(|e| e.context("session not opened"))?;
+        Some(Arc::new(store).begin())
+    } else {
+        None
     };
+    let mut launch = Launch { run };
     let mut resolver = Guarded {
         scope: &cfg.scope,
         dynamic: cfg.dynamic.iter().cloned().collect(),
-        run: &mut launch.run,
+        run: launch.run.as_mut(),
+        providers: &cfg.providers,
     };
     let built = build_env(filter_env(None), &inv.specs, &mut resolver).await;
     match built {
@@ -176,13 +184,20 @@ async fn prepare(
 struct Guarded<'a> {
     scope: &'a str,
     dynamic: HashSet<String>,
-    run: &'a mut bao::Run,
+    run: Option<&'a mut bao::Run>,
+    providers: &'a crate::provider::Providers,
 }
 
 impl refs::Resolver for Guarded<'_> {
     async fn resolve(&mut self, r: &Ref) -> Result<String> {
         check_policy(self.scope, &self.dynamic, r)?;
-        self.run.resolve(r).await
+        if r.kind == RefKind::External {
+            return self.providers.resolve(r).await;
+        }
+        match &mut self.run {
+            Some(run) => run.resolve(r).await,
+            None => Err(Error::other("session not opened")),
+        }
     }
 }
 

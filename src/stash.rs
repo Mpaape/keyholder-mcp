@@ -32,8 +32,23 @@ In Claude Code, .claude/settings.json:
 
 /// `/kh value`, and the two spellings a chat client gives the server's own
 /// command named `kh`: `/keyholder:kh value` and `/mcp__keyholder__kh value`.
+///
+/// A line the user meant as `/kh` must not reach the model because of how it
+/// was typed or pasted, so the match is generous: any letter case, invisible
+/// characters before the slash (a paste from a web page often brings one),
+/// `:` or `=` instead of the space, the value on the next line, and the
+/// command at the start of any line of the prompt, not only the first.
 static COMMAND_RE: LazyLock<Regex> = LazyLock::new(|| {
-    crate::pattern(r"(?s)^\s*/(?:kh|[A-Za-z0-9_.-]+:kh|mcp__[A-Za-z0-9_.-]+__kh)(?:\s+(.*))?$")
+    crate::pattern(
+        r"(?ims)^[\s\x{feff}\x{200b}-\x{200f}\x{2060}]*/(?:kh|[a-z0-9_.-]+:kh|mcp__[a-z0-9_.-]+__kh)(?:(?:\s+|[:=]\s*)(.*))?\z",
+    )
+});
+
+/// A `/kh` prompt inside hook input that could not be read as JSON.
+static RAW_COMMAND_RE: LazyLock<Regex> = LazyLock::new(|| {
+    crate::pattern(
+        r#"(?i)"prompt"\s*:\s*"(?:\\[nrt]|\s)*/(?:kh|[a-z0-9_.-]+:kh|mcp__[a-z0-9_.-]+__kh)\b"#,
+    )
 });
 
 /// The value in a chat line that hands one over; `None` when the line is
@@ -83,7 +98,14 @@ pub async fn hook(input: &str) -> Option<String> {
 const STARTUP_WAIT: Duration = Duration::from_secs(5);
 
 async fn hook_for(input: &str, project: Option<PathBuf>, wait: Duration) -> Option<String> {
-    let input: Value = serde_json::from_str(input).ok()?;
+    let Ok(input) = serde_json::from_str::<Value>(input) else {
+        // Input this hook cannot read: when it still looks like a /kh line,
+        // stopping it costs a retype; letting it through could cost the
+        // value.
+        return RAW_COMMAND_RE.is_match(input).then(|| {
+            block("Keyholder could not read this /kh line, so it kept nothing. Type it again. Nothing was sent to the model.")
+        });
+    };
     let value = typed_value(input["prompt"].as_str()?)?;
     if value.is_empty() {
         return Some(block(
@@ -243,6 +265,16 @@ mod tests {
             ("/kh line one\nline two", Some("line one\nline two")),
             ("/kh", Some("")),
             ("/kh   ", Some("")),
+            // However it was typed or pasted, it is still a /kh line.
+            ("/KH abc", Some("abc")),
+            ("/Keyholder:KH abc", Some("abc")),
+            ("\u{feff}/kh abc", Some("abc")),
+            ("\u{200b} /kh abc", Some("abc")),
+            ("/kh:abc", Some("abc")),
+            ("/kh=abc", Some("abc")),
+            ("/kh\nabc", Some("abc")),
+            ("use this token\n/kh abc", Some("abc")),
+            ("/kh a:b=c", Some("a:b=c")),
             ("/khx abc", None),
             ("/keyholder:khx abc", None),
             ("please run /kh abc", None),
@@ -251,6 +283,30 @@ mod tests {
         ] {
             assert_eq!(typed_value(prompt), want, "{prompt:?}");
         }
+    }
+
+    #[test]
+    fn a_kh_line_in_unreadable_input_is_still_stopped() {
+        // A lone surrogate, as a chat client may send for half of an emoji,
+        // is not valid JSON for this parser.
+        let broken = r#"{"prompt":"/kh pw-fake \ud800","cwd":"/x"}"#;
+        assert!(serde_json::from_str::<Value>(broken).is_err());
+        let answer = block_on(hook_for(broken, None, Duration::ZERO)).expect("blocked");
+        assert!(answer.contains("\"decision\":\"block\""), "{answer}");
+        assert!(!answer.contains("pw-fake"), "{answer}");
+        // Unreadable input that is not a /kh line passes, as before.
+        assert_eq!(
+            block_on(hook_for(
+                r#"{"prompt":"hello \ud800"}"#,
+                None,
+                Duration::ZERO
+            )),
+            None
+        );
+        assert_eq!(
+            block_on(hook_for("not json at all", None, Duration::ZERO)),
+            None
+        );
     }
 
     #[test]

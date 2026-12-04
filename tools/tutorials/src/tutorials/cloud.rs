@@ -22,6 +22,7 @@ pub const TUTORIAL: Tutorial = Tutorial {
         ("KEYHOLDER_ALLOW", "aws,gcloud"),
         ("KEYHOLDER_DYNAMIC", "aws/creds/deploy"),
     ],
+    image: None,
     dev_vault: true,
     prepare: Some(prepare),
     setup,

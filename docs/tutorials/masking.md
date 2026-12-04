@@ -2,7 +2,7 @@
 
 ## Goal
 
-At the end you will see masking work on a value the API reflects back, and see exactly where it stops working.
+At the end you will see masking work on a value the API reflects back and on the same value in base64, and see exactly where it stops working.
 
 Every command and output below comes from a real run, recorded in `demo/tutorials/masking/expected/` and checked by `kh-tutorials check`.
 
@@ -23,10 +23,18 @@ The API puts the received header in its answer. The agent reads the reference, n
 --8<-- "demo/tutorials/masking/expected/01-reflected.txt"
 ```
 
-## 2. LIMIT: encoding escapes the mask
+## 2. The value in base64 is masked too
 
-`python3` is allowed here **only** to show the limit. The interpreter base64-encodes the value and the agent reads it, unmasked. Masking only matches the exact value; this is why the allow list must never include interpreters or shells (`sh`, `bash`, `python3`, `node`, `env`).
+Programs often print a credential encoded: `curl -v -u user:password` shows the pair in base64. Keyholder hides the value as it is and in base64 (alone or inside a longer text), hexadecimal, URL encoding and as a JSON string, and each line of a value of several lines, such as a private key. Here an interpreter encodes the token and the agent still reads the label. (`python3` is allowed in this tutorial **only** for this and the next case.)
 
 ```text
---8<-- "demo/tutorials/masking/expected/02-limit-encoded.txt"
+--8<-- "demo/tutorials/masking/expected/02-encoded.txt"
+```
+
+## 3. LIMIT: a transformation no mask knows
+
+The interpreter prints the value backwards and the agent reads it. A mask can only look for forms it knows; this is why the allow list must never include interpreters or shells (`sh`, `bash`, `python3`, `node`, `env`).
+
+```text
+--8<-- "demo/tutorials/masking/expected/03-limit.txt"
 ```

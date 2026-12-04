@@ -10,6 +10,8 @@ use super::*;
 #[derive(Default)]
 pub(crate) struct Vault {
     pub(crate) unwrap_status: u16,
+    /// The wrapped value is an AppRole secret id, not a token.
+    pub(crate) wraps_secret_id: bool,
     pub(crate) sealed: bool,
     pub(crate) deny_cubbyhole: bool,
     pub(crate) cubbyhole: BTreeMap<String, Value>,
@@ -53,7 +55,32 @@ fn answer(vault: &Shared, method: &str, target: &str, body: &[u8]) -> (u16, Valu
             _ => (405, Value::Null),
         };
     }
+    let sent: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let logged_in = |ok: bool| {
+        if ok {
+            (
+                200,
+                json!({"auth": {"client_token": "s.logged-in", "lease_duration": 1800}}),
+            )
+        } else {
+            (400, json!({"errors": ["invalid credentials"]}))
+        }
+    };
     match (method, path) {
+        ("PUT", "sys/wrapping/unwrap") if v.unwrap_status == 200 && v.wraps_secret_id => (
+            200,
+            json!({"data": {"secret_id": "sid-fake", "secret_id_accessor": "x"}}),
+        ),
+        ("POST", "auth/approle/login") => {
+            logged_in(sent["role_id"] == "role-fake" && sent["secret_id"] == "sid-fake")
+        }
+        ("POST", "auth/userpass/login/ana") | ("POST", "auth/ldap/login/ana") => {
+            logged_in(sent["password"] == "pw-fake")
+        }
+        ("POST", "auth/jwt/login") | ("POST", "auth/kubernetes/login") => {
+            logged_in(sent["role"] == "agent" && sent["jwt"] == "jwt-fake")
+        }
+        ("POST", "auth/cert/login") => logged_in(sent["name"] == "agent" || sent["name"].is_null()),
         ("PUT", "sys/wrapping/unwrap") if v.unwrap_status == 200 => (
             200,
             json!({"auth": {"client_token": "s.session", "lease_duration": 3600}}),
@@ -92,6 +119,15 @@ fn answer(vault: &Shared, method: &str, target: &str, body: &[u8]) -> (u16, Valu
         ("GET", "aws/creds/deploy") => (
             200,
             json!({"lease_id": "aws/creds/deploy/abc", "data": {"access_key": "AKIAFAKE", "secret_key": "fake-secret", "session_token": null, "ttl": 900}}),
+        ),
+        // An engine that makes the secret from what is asked.
+        ("POST", "pki/issue/agent") => (
+            200,
+            json!({"lease_id": "pki/issue/agent/xyz", "data": {
+                "certificate": format!("CERT for {}", sent["common_name"].as_str().unwrap_or("?")),
+                "private_key": "KEY-fake",
+                "serial_number": "01:02"
+            }}),
         ),
         ("PUT", "sys/leases/revoke") => {
             let id = serde_json::from_slice::<Value>(body).unwrap()["lease_id"]
@@ -221,6 +257,132 @@ async fn open_unwraps_once() {
     );
     assert!(store.expires_at.is_some());
     assert_eq!(vault.lock().unwrap().seen, ["PUT /v1/sys/wrapping/unwrap"]);
+}
+
+/// What the fake vault accepts as the password of the user `ana`.
+const LOGIN_VALUE: &str = "pw-fake";
+
+/// Every login method ends with a session of its own token, and asks the
+/// vault exactly once.
+#[tokio::test]
+async fn open_logs_in_with_each_method() {
+    let cases: Vec<(Login, Option<&str>, &str)> = vec![
+        (
+            Login::AppRole {
+                role_id: "role-fake".into(),
+                secret_id: Some("sid-fake".into()),
+            },
+            None,
+            "POST /v1/auth/approle/login",
+        ),
+        (
+            Login::Password {
+                username: "ana".into(),
+                password: LOGIN_VALUE.into(),
+            },
+            None,
+            "POST /v1/auth/userpass/login/ana",
+        ),
+        (
+            Login::Password {
+                username: "ana".into(),
+                password: LOGIN_VALUE.into(),
+            },
+            Some("ldap"),
+            "POST /v1/auth/ldap/login/ana",
+        ),
+        (
+            Login::Jwt {
+                role: "agent".into(),
+                jwt: "jwt-fake".into(),
+            },
+            None,
+            "POST /v1/auth/jwt/login",
+        ),
+        (
+            Login::Jwt {
+                role: "agent".into(),
+                jwt: "jwt-fake".into(),
+            },
+            Some("kubernetes"),
+            "POST /v1/auth/kubernetes/login",
+        ),
+        (
+            Login::Cert {
+                name: Some("agent".into()),
+            },
+            None,
+            "POST /v1/auth/cert/login",
+        ),
+    ];
+    for (login, mount, want) in cases {
+        let (cfg, vault) = start(Vault::default()).await;
+        let cfg = Config {
+            token: None,
+            login: Some(login),
+            auth_mount: mount.map(str::to_owned),
+            ..cfg
+        };
+        let store = Store::open(&cfg, "secret", "my-project").await.unwrap();
+        assert_eq!(store.c.token.as_deref(), Some("s.logged-in"), "{want}");
+        assert!(store.expires_at.is_some(), "{want}");
+        assert_eq!(vault.lock().unwrap().seen, [want]);
+    }
+}
+
+#[tokio::test]
+async fn open_unwraps_an_approle_secret_id() {
+    let (cfg, vault) = start(Vault {
+        unwrap_status: 200,
+        wraps_secret_id: true,
+        ..Vault::default()
+    })
+    .await;
+    let cfg = Config {
+        token: None,
+        wrapping_token: Some("wrapped".into()),
+        login: Some(Login::AppRole {
+            role_id: "role-fake".into(),
+            secret_id: None,
+        }),
+        ..cfg
+    };
+    let store = Store::open(&cfg, "secret", "my-project").await.unwrap();
+    assert_eq!(store.c.token.as_deref(), Some("s.logged-in"));
+    assert_eq!(
+        vault.lock().unwrap().seen,
+        ["PUT /v1/sys/wrapping/unwrap", "POST /v1/auth/approle/login"]
+    );
+}
+
+#[tokio::test]
+async fn a_refused_login_says_so_without_the_credential() {
+    let (cfg, _) = start(Vault::default()).await;
+    let err = open_err(&Config {
+        token: None,
+        login: Some(Login::Password {
+            username: "ana".into(),
+            password: format!("{LOGIN_VALUE}-wrong"),
+        }),
+        ..cfg.clone()
+    })
+    .await;
+    assert!(err.is(Kind::Denied));
+    assert_eq!(
+        err.to_string(),
+        "log in (userpass): the vault refused the credentials"
+    );
+    let err = open_err(&Config {
+        token: None,
+        login: Some(Login::AppRole {
+            role_id: "role-fake".into(),
+            secret_id: None,
+        }),
+        ..cfg
+    })
+    .await
+    .to_string();
+    assert!(err.contains("AppRole needs BAO_SECRET_ID"), "{err}");
 }
 
 #[tokio::test]
@@ -625,4 +787,48 @@ fn loopback_addresses() {
         assert!(is_loopback(addr), "{addr}");
     }
     assert!(!is_loopback("https://vault.example.com:8200"));
+}
+
+/// A reference with parameters writes to the path, once per run, and both
+/// fields come from that one answer.
+#[tokio::test]
+async fn dynamic_with_parameters_asks_the_engine_once() {
+    let (cfg, vault) = start(Vault::default()).await;
+    let store = Arc::new(Store::open(&cfg, "secret", "my-project").await.unwrap());
+    let mut run = store.begin();
+    let field = |name: &str| {
+        crate::refs::parse(&format!(
+            "bao://pki/issue/agent?common_name=svc.example.test&ttl=10m#{name}"
+        ))
+        .unwrap()
+    };
+    assert_eq!(
+        run.resolve(&field("certificate")).await.unwrap(),
+        "CERT for svc.example.test"
+    );
+    assert_eq!(
+        run.resolve(&field("private_key")).await.unwrap(),
+        "KEY-fake"
+    );
+    // Other parameters are another request.
+    let other =
+        crate::refs::parse("bao://pki/issue/agent?common_name=other.example.test#certificate")
+            .unwrap();
+    assert_eq!(
+        run.resolve(&other).await.unwrap(),
+        "CERT for other.example.test"
+    );
+    let posts = vault
+        .lock()
+        .unwrap()
+        .seen
+        .iter()
+        .filter(|line| *line == "POST /v1/pki/issue/agent")
+        .count();
+    assert_eq!(posts, 2);
+    let notes = run.finish().await;
+    assert_eq!(
+        notes,
+        ["revoked 2 dynamic credential lease(s) after the run"]
+    );
 }

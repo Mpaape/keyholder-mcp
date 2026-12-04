@@ -150,5 +150,7 @@ A linha `/kh` só funciona no Claude Code: ela depende de um hook de prompt capa
 
 Entradas e saídas campo a campo: [Configuração → Tools](configuration.md#tools).
 
-!!! note "Verificado"
-    Os comandos e formatos de arquivo desta página vêm da documentação oficial de cada cliente, nos links acima. Os tutoriais exercitam o servidor com o `khcall`; os clientes em si não rodam no CI. O hook do `/kh` foi testado com o Claude Code 2.1.336.
+> [!NOTE]
+> **Verificado**
+>
+> Os comandos e formatos de arquivo desta página vêm da documentação oficial de cada cliente, nos links acima. Os tutoriais exercitam o servidor com o `khcall`; os clientes em si não rodam no CI. O hook do `/kh` foi testado com o Claude Code 2.1.336.

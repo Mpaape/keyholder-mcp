@@ -15,7 +15,7 @@ o agente pede: curl -H "Authorization: Bearer {{vault://my-project/dev/API_TOKEN
 o agente lê:   api says: hello, caller with header Authorization: Bearer [hidden:vault://my-project/dev/API_TOKEN]
 ```
 
-> Situação: v0.4.1. Testado de ponta a ponta contra o OpenBao 2.7.1; cada tutorial é uma execução real e reconferida.
+> Situação: v0.5.0, todo em Rust. Testado de ponta a ponta contra o OpenBao 2.7.1 e contra os programas reais (curl, ssh, sudo, su, git, a AWS CLI); cada tutorial é uma execução real e reconferida.
 
 ## Tools
 
@@ -23,7 +23,7 @@ o agente lê:   api says: hello, caller with header Authorization: Bearer [hidde
 | --- | --- | --- |
 | `keyholder_status` | Estado do cofre e da sessão | Selado ou não, TTL restante, políticas; nunca o token |
 | `keyholder_list` | Referências no escopo do projeto e os valores que o usuário entregou com `/kh` | Só nomes `vault://` e `kh://` |
-| `keyholder_run` | Roda um comando permitido com `{{vault://...}}` ou `{{kh://...}}` em `args`, `env` ou `files`, e `credentials` de nuvem criadas para a execução | Código de saída, stdout e stderr mascarados, referências usadas |
+| `keyholder_run` | Roda um comando permitido com `{{vault://...}}` ou `{{kh://...}}` em `args`, `env`, `files`, `stdin`, `askpass` ou `ssh_keys`, e `credentials` de nuvem criadas para a execução | Código de saída, stdout e stderr mascarados, referências usadas |
 
 ## Início rápido
 
@@ -58,6 +58,29 @@ Quando o agente precisa de um segredo que não está no cofre, não cole o valor
 
 Linux, macOS e WSL. A linha continua sendo digitada no cliente de chat, então outros hooks de prompt instalados na máquina também a recebem; o `keyholder-mcp stash`, rodado num terminal, deixa o valor totalmente fora do cliente de chat. Veja o [tutorial](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/handover/) e os limites no [modelo de segurança](https://mpaape.github.io/keyholder-mcp/pt-BR/security/).
 
+## Senhas que o programa pede
+
+Nem todo programa aceita a senha como argumento. O `keyholder_run` entrega a cada um a credencial do jeito que ele pede:
+
+| O programa pede | Campo | Exemplo |
+| --- | --- | --- |
+| por um auxiliar: ssh com senha ou com a frase de uma chave, `sudo -A`, git | `askpass` | `{"command":"ssh","args":["deploy@host","whoami"],"askpass":"{{vault://my-project/ssh/PASSWORD}}"}` |
+| na entrada padrão: `sudo -S`, `su`, `docker login --password-stdin` | `stdin` | `{"command":"sudo","args":["-S","-p","","id"],"stdin":"{{vault://my-project/sudo/PASSWORD}}\n"}` |
+| uma chave privada: ssh, scp, git por SSH | `ssh_keys` | `{"command":"ssh","args":["deploy@host","whoami"],"ssh_keys":["{{vault://my-project/ssh/PRIVATE_KEY}}"]}` |
+
+Com `ssh_keys` a chave fica num ssh-agent iniciado para aquela execução e encerrado ao final; ela nunca vira arquivo. O [tutorial de logins](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/logins/) roda tudo isso contra um servidor SSH real, sudo, su e git.
+
+## Seu gerenciador de senhas como cofre
+
+Sem cofre? Uma variável indica o comando que imprime uma entrada do gerenciador que você já usa, e o agente usa as entradas por referência:
+
+```bash
+KEYHOLDER_PROVIDER_PASS='["pass","show","{key}"]'        # depois: {{ext://pass/work/github#1}}
+KEYHOLDER_PROVIDER_OP='["op","read","op://{key}"]'       # depois: {{ext://op/Private/github/password}}
+```
+
+O mesmo vale para Bitwarden, as Chaves do macOS, o GNOME Keyring e os gerenciadores de segredos de nuvem: veja [Provedores](https://mpaape.github.io/keyholder-mcp/pt-BR/configuration/#provedores). O [tutorial](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/providers/) roda isso contra o `pass` de verdade.
+
 ## Credenciais de nuvem
 
 Com o plugin de segredos da AWS ou do GCP do OpenBao, `credentials: ["aws:aws/creds/deploy"]` dá à AWS CLI uma chave criada para aquela execução e revogada quando ela termina; `gcp:` dá ao gcloud um arquivo com o token de acesso. Veja [Credenciais de nuvem](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/cloud/).
@@ -67,7 +90,7 @@ Com o plugin de segredos da AWS ou do GCP do OpenBao, `credentials: ["aws:aws/cr
 - Os valores nunca passam pelas mensagens MCP; o comando executado os recebe, como em qualquer uso real de credencial.
 - Os comandos rodam sem shell, só se estiverem em `KEYHOLDER_ALLOW`, e só com referências dentro de `KEYHOLDER_SCOPE`.
 - `BAO_*`, `VAULT_*` e `KEYHOLDER_*` nunca chegam ao processo filho.
-- O mascaramento casa só o valor exato. Nunca libere shells ou interpretadores (`sh`, `bash`, `python`, `env`).
+- O mascaramento cobre o valor e suas codificações comuns (base64, hexadecimal, URL), não toda transformação. Nunca libere shells ou interpretadores (`sh`, `bash`, `python`, `env`).
 - Uma linha `/kh` nunca chega ao modelo; o cliente de chat e outros hooks de prompt da máquina a recebem.
 - Não protege contra um agente hostil rodando com o seu próprio usuário do sistema.
 
@@ -82,7 +105,7 @@ Outros servidores MCP para OpenBao e Vault ([mcp-vault](https://github.com/Cloud
 | Página | Conteúdo |
 | --- | --- |
 | [Primeiros passos](https://mpaape.github.io/keyholder-mcp/pt-BR/getting-started/) | Do zero a um agente usando uma credencial |
-| [Tutoriais](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/) | Início rápido, acesso temporário, proteções, mascaramento, entrega de um segredo no chat, nuvem, cofre persistente; saídas reais |
+| [Tutoriais](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/) | Início rápido, acesso temporário, proteções, mascaramento, entrega de um segredo no chat, logins (ssh, sudo, su, git), nuvem, cofre persistente; saídas reais |
 | [Cofre persistente](https://mpaape.github.io/keyholder-mcp/pt-BR/server/) | OpenBao com dados em disco, TLS e destrancamento, para segredos reais |
 | [Configuração](https://mpaape.github.io/keyholder-mcp/pt-BR/configuration/) | Cada variável, tool e campo |
 | [Modelo de segurança](https://mpaape.github.io/keyholder-mcp/pt-BR/security/) | O que é protegido e o que não é |

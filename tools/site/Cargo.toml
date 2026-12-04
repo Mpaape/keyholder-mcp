@@ -1,0 +1,15 @@
+[package]
+name = "kh-site"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Builds the documentation site from docs/ and the recorded tutorial transcripts, and fails on a broken link"
+license = "MIT"
+
+[dependencies]
+comrak = { version = "1", default-features = false }
+regex = "1"
+unicode-normalization = "0.1"
+
+[lints]
+workspace = true

@@ -15,6 +15,7 @@
 | `KEYHOLDER_DYNAMIC` | empty (none) | OpenBao paths of [dynamic secrets](#dynamic-credentials) the agent may use, comma separated, by exact path: `aws/creds/deploy,gcp/roleset/viewer/token` |
 | `KEYHOLDER_TIMEOUT` | `5m` | Maximum time per run, a duration |
 | `KEYHOLDER_TEMP_TTL` | `1h` | How long a value handed over with [`/kh`](#kh-a-secret-handed-over-in-the-chat) is kept, a duration |
+| `KEYHOLDER_PROVIDER_<NAME>` | — | A [provider](#providers): the command that prints one entry of a store outside the vault, as a JSON list with `{key}` |
 
 A duration is a number with a unit. The units are `ms`, `s`, `m` and `h`, and they may be combined: `30s`, `2m`, `1h30m`.
 
@@ -33,8 +34,10 @@ Other variables of the `bao` CLI (for example `BAO_TLS_SERVER_NAME`, `BAO_MAX_RE
 
 At startup the server removes `BAO_WRAPPING_TOKEN`, `BAO_TOKEN` and `VAULT_TOKEN` from its own environment, and every child process gets an environment without `BAO_*`, `VAULT_*` and `KEYHOLDER_*`.
 
-!!! danger "Never allow shells or interpreters"
-    `KEYHOLDER_ALLOW` must not contain `sh`, `bash`, `zsh`, `cmd`, `powershell`, `python`, `python3`, `node`, `env`, `printenv` or anything that runs code it receives. With them the agent can print or encode a secret; see [Masking and its limit](tutorials/masking.md).
+> [!CAUTION]
+> **Never allow shells or interpreters**
+>
+> `KEYHOLDER_ALLOW` must not contain `sh`, `bash`, `zsh`, `cmd`, `powershell`, `python`, `python3`, `node`, `env`, `printenv` or anything that runs code it receives. With them the agent can print or encode a secret; see [Masking and its limit](tutorials/masking.md).
 
 ## References
 
@@ -60,6 +63,13 @@ bao://aws/creds/deploy#access_key
 ```
 
 The path is relative to the OpenBao root, not to the KV mount, and must be listed in `KEYHOLDER_DYNAMIC`. Within one run each path is read once, so `#access_key` and `#secret_key` come from the same credential. See [Dynamic credentials](#dynamic-credentials).
+
+An **external** reference names an entry of a [provider](#providers), a store outside the vault:
+
+```text
+ext://pass/work/github#1
+      └ provider ┘└ entry ┘ └ line or field, optional
+```
 
 A **temporary** reference names a value the user handed over in the chat:
 
@@ -102,21 +112,74 @@ Input:
 | `env` | map | Extra variables for the child; values may contain placeholders. Names `BAO_*`, `VAULT_*`, `KEYHOLDER_*` are refused |
 | `files` | map | Variables that receive the **path** of a temporary file holding the value (mode 0600, deleted after the run), for tools that read a credential from a file; `{{file:VAR}}` in `args` or `env` is that path |
 | `credentials` | list of strings | Cloud credentials set the way each CLI expects: `aws:<path>` or `gcp:<path>`. See [Dynamic credentials](#dynamic-credentials) |
+| `stdin` | string | Text for the command's standard input; may contain placeholders. For programs that read a password there: `docker login --password-stdin`, `sudo -S`, `su`. End it with `\n` when the program reads a line |
+| `askpass` | string or list | The answer for a program that asks for a password through a helper: ssh (a password or a key's passphrase), `sudo -A`, git. A string answers every question. A list answers by a word of the question, in any letter case: `[{"prompt":"Username","answer":"ci-bot"},{"prompt":"Password","answer":"{{vault://my-project/git/TOKEN}}"}]` |
+| `ssh_keys` | list of strings | Private keys, as placeholders, loaded into an ssh-agent that Keyholder starts for this run and stops after it. ssh, scp, rsync and git over SSH use them through `SSH_AUTH_SOCK`; the key is never a file. A passphrase goes in `askpass`. Linux, macOS and WSL; needs `ssh-agent` and `ssh-add` |
 
 Output:
 
 | Field | Meaning |
 | --- | --- |
 | `exit_code` | The child's exit code |
-| `stdout`, `stderr` | Up to 64 KiB each, with every resolved value replaced by `[hidden:<reference>]` |
+| `stdout`, `stderr` | Up to 64 KiB each, with every resolved value replaced by `[hidden:<reference>]`: the value as it is and in base64, hexadecimal, URL encoding and as a JSON string. The output is masked first and cut after, so a value at the cut never shows in part |
 | `refs_used` | References resolved in this run |
 | `truncated` | Output went over 64 KiB |
 | `timed_out` | The run hit `KEYHOLDER_TIMEOUT` |
 | `notes` | What happened after the run, for example `revoked 1 dynamic credential lease(s) after the run` |
 
-The command runs **without a shell**: `exec` with the argument list, stdin from the null device. Pipes, redirections and `$VAR` are not interpreted, and special characters inside a secret are never treated as code.
+The command runs **without a shell**: `exec` with the argument list, and stdin from the null device unless `stdin` is given. With `askpass`, Keyholder sets `SSH_ASKPASS`, `SUDO_ASKPASS` and `GIT_ASKPASS` to a helper of the run that prints the answer; the [logins tutorial](tutorials/logins.md) shows each case with the real programs. When a run hits `KEYHOLDER_TIMEOUT`, the command and every process it started are stopped. Pipes, redirections and `$VAR` are not interpreted, and special characters inside a secret are never treated as code.
 
 Errors (not allowed, out of scope, missing reference, access denied) come back as tool errors with a message the agent can act on, without URLs or vault response bodies.
+
+## Logging in to the vault
+
+A wrapped token (`BAO_WRAPPING_TOKEN`) or a plain one (`BAO_TOKEN`) is a session someone else opened. Keyholder can also open its own, with a login method of the vault. The first group of variables that is set decides the method:
+
+| Variables | Method | Mount |
+| --- | --- | --- |
+| `BAO_ROLE_ID` and `BAO_SECRET_ID` | AppRole | `approle` |
+| `BAO_ROLE_ID` and `BAO_WRAPPING_TOKEN` | AppRole, with the secret id wrapped: single use | `approle` |
+| `BAO_USERNAME` and `BAO_PASSWORD` | userpass; LDAP with `BAO_AUTH_MOUNT=ldap` | `userpass` |
+| `BAO_ROLE` and `BAO_JWT` or `BAO_JWT_FILE` | JWT; a Kubernetes service account with `BAO_AUTH_MOUNT=kubernetes` and `BAO_JWT_FILE` at the mounted token | `jwt` |
+| `BAO_AUTH_METHOD=cert`, with `BAO_CLIENT_CERT` and `BAO_CLIENT_KEY` | TLS client certificate; `BAO_ROLE` names the certificate role, if any | `cert` |
+
+`BAO_AUTH_MOUNT` names the auth mount when it is not the one in the table. The session lasts what the vault grants to that login. `BAO_SECRET_ID`, `BAO_PASSWORD` and `BAO_JWT` are removed from the server's environment at startup, like the token variables, and each has its `VAULT_` spelling. The [vault logins tutorial](tutorials/vault-logins.md) runs AppRole and userpass against a real OpenBao; the JWT, Kubernetes and certificate methods are covered by unit tests only.
+
+## Providers
+
+A provider is a store outside the vault that has a command-line tool: a password manager, the operating system's keychain, a cloud secret manager. You define it with one variable, `KEYHOLDER_PROVIDER_<NAME>`, whose value is the command that prints one entry, as a JSON list, with `{key}` where the entry's name goes:
+
+```bash
+KEYHOLDER_PROVIDER_PASS='["pass","show","{key}"]'
+```
+
+The agent then writes `{{ext://pass/work/github}}` wherever a placeholder goes. When the command runs, Keyholder starts `pass show work/github`, without a shell, and takes what it prints as the value, without the final line end. The agent chooses the entry, never the command. The value is masked in the output like any other.
+
+- `#<number>` at the end of the reference takes that line of the output: `{{ext://pass/work/github#1}}` is the first line, where `pass` keeps the password.
+- `#<name>` takes that field when the output is a JSON object: `{{ext://bw/db#password}}`.
+- The provider's name is the variable's suffix in lower case. The entry's name follows the rules of a [reference](#references) path.
+- The command runs with the environment of the server, so the tool finds its own session (`OP_SERVICE_ACCOUNT_TOKEN`, `BW_SESSION`, `GNUPGHOME`). It has 30 seconds, and what it writes to stderr is discarded.
+- `keyholder_list` names the providers, not their entries: tell the agent which entry to use.
+- Providers work without a vault: with no `BAO_*` set, `ext://` references still resolve, and `vault://`, `bao://` and `kh://` say that there is no session. `keyholder-mcp exec` accepts `ext://` references too.
+
+To put a prefix in front of every entry, write it in the command: `["pass","show","my-project/{key}"]`.
+
+| Store | The variable's value | Reference |
+| --- | --- | --- |
+| [pass](https://www.passwordstore.org/) | `["pass","show","{key}"]` | `{{ext://pass/work/github#1}}` |
+| gopass | `["gopass","show","-o","{key}"]` | `{{ext://gopass/work/github}}` |
+| 1Password | `["op","read","op://{key}"]` | `{{ext://op/Private/github/password}}` |
+| Bitwarden | `["bw","get","password","{key}"]` | `{{ext://bw/github}}` |
+| Bitwarden Secrets Manager | `["bws","secret","get","{key}"]` | `{{ext://bws/<secret id>#value}}` |
+| macOS Keychain | `["security","find-generic-password","-w","-s","{key}"]` | `{{ext://keychain/github}}` |
+| GNOME Keyring (Secret Service) | `["secret-tool","lookup","service","{key}"]` | `{{ext://keyring/github}}` |
+| AWS Secrets Manager | `["aws","secretsmanager","get-secret-value","--secret-id","{key}","--query","SecretString","--output","text"]` | `{{ext://awssm/prod/db#password}}` |
+| Google Secret Manager | `["gcloud","secrets","versions","access","latest","--secret","{key}"]` | `{{ext://gsm/api-token}}` |
+| Azure Key Vault | `["az","keyvault","secret","show","--vault-name","my-vault","--name","{key}","--query","value","-o","tsv"]` | `{{ext://akv/api-token}}` |
+| Doppler | `["doppler","secrets","get","{key}","--plain"]` | `{{ext://doppler/API_TOKEN}}` |
+| Infisical | `["infisical","secrets","get","{key}","--plain"]` | `{{ext://infisical/API_TOKEN}}` |
+
+The [providers tutorial](tutorials/providers.md) runs the `pass` line against the real tool. The other lines follow each tool's documentation and were not run in this project's CI.
 
 ## Dynamic credentials
 
@@ -138,6 +201,17 @@ When the command ends, Keyholder revokes every lease the run created. What that 
 | GCP roleset or account access token | Not leased by the plugin; valid until it expires (up to one hour) |
 
 Prefer `iam_user` roles when the credential must die with the command. A lease that cannot be revoked is reported in `notes`. Full walkthrough: [Cloud credentials tutorial](tutorials/cloud.md).
+
+Any other engine is used with a `bao://` reference to its path, once the path is in `KEYHOLDER_DYNAMIC`:
+
+| Engine | Reference |
+| --- | --- |
+| TOTP: the one-time code of the moment | `{{bao://totp/code/my-app#code}}` |
+| PKI: a certificate for a name | `{{bao://pki/issue/agent?common_name=svc.example.test&ttl=10m#certificate}}` and `#private_key` |
+| Database: a user made for the run | `{{bao://database/creds/readonly#username}}` and `#password` |
+| SSH: a signed public key | `{{bao://ssh/sign/deploy?public_key=<key>#signed_key}}` |
+
+Parameters go after the path, as in a URL: `?name=value&name=value`. A value may have letters, digits and `_ . @ : / , * + -` as they are; any other character is written as `%XX` (`%20` for a space). Without parameters the path is read; with parameters Keyholder writes them to the path, which is how an engine is asked to make a secret. Within one run each path with its parameters is asked once, so a certificate and its key match. `KEYHOLDER_DYNAMIC` lists the path, without parameters; what the parameters may be is the role's business in the vault. The [engines tutorial](tutorials/engines.md) runs the TOTP and PKI lines against a real OpenBao; the database and SSH lines were not run in this project's CI.
 
 ## Policy
 
@@ -201,7 +275,7 @@ Quotes are optional: one matching pair of `"` or `'` around the value is removed
 Keyholder kept the value in the vault as {{kh://k7f3a9qd}} (expires in 1h). It was not sent to the model. Now tell the agent what to do with it, by that reference.
 ```
 
-The spellings `/keyholder:kh ...` and `/mcp__keyholder__kh ...` are held back the same way.
+The spellings `/keyholder:kh ...` and `/mcp__keyholder__kh ...` are held back the same way. So is a line that was meant as `/kh` but typed or pasted differently: in upper case (`/KH`), with `:` or `=` in place of the space (`/kh:value`), with an invisible character before the slash, with the value on the next line, or with `/kh` at the start of a later line of the prompt.
 
 | Point | Behavior |
 | --- | --- |
@@ -254,7 +328,7 @@ Verified by testing against Claude Code 2.1.336. The [security model](security.m
 1. **Linux, macOS and WSL only.** The hook and the server talk over a Unix socket. On native Windows the hook still blocks the line and says so; use WSL.
 2. **Claude Code only, for the `/kh` line.** It needs a prompt hook that can block. With other clients, use `keyholder-mcp stash` in a terminal.
 3. **The line is typed into the chat client.** The model does not get it, but the client itself and other prompt hooks installed on the machine receive the same line. If a memory or logging tool with its own `UserPromptSubmit` hook is installed, use `keyholder-mcp stash` in a terminal instead.
-4. **The same limits as every reference.** The executed command receives the value, and masking matches the exact value only.
+4. **The same limits as every reference.** The executed command receives the value, and masking covers the value and its common encodings, not every transformation.
 
 Recorded in the [handover tutorial](tutorials/handover.md).
 

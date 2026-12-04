@@ -150,5 +150,7 @@ The `/kh` line works in Claude Code only: it needs a prompt hook that can block.
 
 Inputs and outputs field by field: [Configuration → Tools](configuration.md#tools).
 
-!!! note "Verified"
-    The commands and file formats on this page come from each client's official documentation, linked above. The tutorials exercise the server with `khcall`; the clients themselves were not run in CI. The `/kh` hook was tested with Claude Code 2.1.336.
+> [!NOTE]
+> **Verified**
+>
+> The commands and file formats on this page come from each client's official documentation, linked above. The tutorials exercise the server with `khcall`; the clients themselves were not run in CI. The `/kh` hook was tested with Claude Code 2.1.336.

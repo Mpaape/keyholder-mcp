@@ -1,0 +1,39 @@
+# sudo: the password through askpass (-A) or on standard input (-S)
+
+$ bao kv put -mount=secret my-project/sudo PASSWORD=pw-fake-agent-login
+======= Secret Path =======
+secret/data/my-project/sudo
+
+======= Metadata =======
+Key                Value
+---                -----
+created_time       <time>
+custom_metadata    <nil>
+deletion_time      n/a
+destroyed          false
+version            1
+exit_code=0
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"sudo","args":["-k","-A","id","-u"],"askpass":"{{vault://my-project/sudo/PASSWORD}}"}' keyholder_run '{"command":"sudo","args":["-k","-S","-p","","id","-u"],"stdin":"{{vault://my-project/sudo/PASSWORD}}\n"}'
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/sudo/PASSWORD"
+  ],
+  "stderr": "",
+  "stdout": "0\n"
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/sudo/PASSWORD"
+  ],
+  "stderr": "",
+  "stdout": "0\n"
+}
+--- stderr
+<timestamp> audit cmd="sudo" refs=[vault://my-project/sudo/PASSWORD] exit=0 dur=<duration> status=ok
+<timestamp> audit cmd="sudo" refs=[vault://my-project/sudo/PASSWORD] exit=0 dur=<duration> status=ok
+exit_code=0

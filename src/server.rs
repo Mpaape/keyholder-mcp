@@ -20,7 +20,8 @@ use crate::bao::{self, Entry, Status, Store, TempEntry};
 use crate::clock::{self, log};
 use crate::config::Config;
 use crate::error::Error;
-use crate::refs::Ref;
+use crate::provider::Providers;
+use crate::refs::{Ref, RefKind};
 use crate::runner::{BoxFuture, Request, Runner, Session};
 
 /// The version in `--version` and in the MCP handshake. A release build sets
@@ -31,6 +32,8 @@ pub const VERSION: &str = match option_env!("KEYHOLDER_VERSION") {
 };
 
 const NO_SESSION: &str = "no session with the vault; a human must renew access outside the chat";
+
+const PROVIDER_NOTE: &str = " Providers are stores outside the vault; their entries are not listed. Use {{ext://provider/entry}} with the entry name the user gives you; add #1 for the first line of the entry or #field for a field of a JSON entry.";
 
 const INSTRUCTIONS: &str = "Keyholder runs commands with credentials you never see. Use references such as \
 {{vault://path/KEY}} in keyholder_run; values come back masked. When the user needs to give you a secret, never ask \
@@ -43,16 +46,40 @@ Example: command=curl, args=[\"-H\", \"Authorization: Bearer {{vault://my-projec
 Cloud CLIs: credentials=[\"aws:aws/creds/deploy\"] sets AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN from one fresh credential, revoked after the run; credentials=[\"gcp:gcp/roleset/viewer/token\"] gives gcloud an access token. \
 files={\"KEY\": \"{{vault://...}}\"} writes the value to a temporary file, and {{file:KEY}} in args or env is that file's path, for tools that take a credential file as an argument (ssh -i, curl --key, curl -K). \
 {{kh://id}} is a value the user handed over with /kh; it works wherever {{vault://...}} does. \
-The output comes back with the values masked. Masking only catches the exact value: do not encode or print secrets on purpose.";
+{{ext://provider/entry}} is an entry of a password manager or another store the user set up as a provider (see keyholder_list); it works the same way. \
+A password a program asks for: stdin=\"{{vault://...}}\\n\" for one that reads it from standard input (docker login --password-stdin, sudo -S); \
+askpass=\"{{vault://...}}\" for one that asks through a helper (ssh with a password, sudo -A, git over HTTPS); \
+ssh_keys=[\"{{vault://...}}\"] loads a private key into an ssh-agent for this run only, for ssh, scp and git over SSH. \
+The output comes back with the values masked, as they are and in base64, hexadecimal and URL encoding. Other transformations are not caught: do not transform or print secrets on purpose.";
 
-/// The runner knows a session only by this trait; here it gets the vault's.
-impl Session for bao::Run {
+/// Where the references of one run are resolved: the vault, when there is
+/// a session with it, and the providers the operator defined. The runner
+/// knows it only by the `Session` trait.
+struct Sources {
+    vault: Option<bao::Run>,
+    providers: Arc<Providers>,
+}
+
+impl Session for Sources {
     fn resolve<'a>(&'a mut self, r: &'a Ref) -> BoxFuture<'a, Result<String, Error>> {
-        Box::pin(bao::Run::resolve(self, r))
+        Box::pin(async move {
+            if r.kind == RefKind::External {
+                return self.providers.resolve(r).await;
+            }
+            match &mut self.vault {
+                Some(run) => run.resolve(r).await,
+                None => Err(Error::other(NO_SESSION)),
+            }
+        })
     }
 
     fn finish(&mut self) -> BoxFuture<'_, Vec<String>> {
-        Box::pin(bao::Run::finish(self))
+        Box::pin(async move {
+            match &mut self.vault {
+                Some(run) => run.finish().await,
+                None => Vec::new(),
+            }
+        })
     }
 }
 
@@ -64,7 +91,18 @@ struct ListOutput {
     dynamic: Vec<DynamicEntry>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     temporary: Vec<TempEntry>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    providers: Vec<ProviderEntry>,
     note: String,
+}
+
+/// A store outside the vault, by name: its entries cannot be listed, only
+/// used by the name the user gives.
+#[derive(Serialize)]
+struct ProviderEntry {
+    name: String,
+    #[serde(rename = "use")]
+    usage: String,
 }
 
 /// Describes an allowed dynamic path without reading it (a read would create
@@ -76,13 +114,31 @@ struct DynamicEntry {
     usage: String,
 }
 
-/// Suggests how to use a dynamic path, from the path shapes of the OpenBao
-/// AWS and GCP secrets engines.
+/// Suggests how to use a dynamic path, from the path shapes of OpenBao's
+/// secrets engines.
 pub fn dynamic_use(path: &str) -> String {
     let parts: Vec<&str> = path.split('/').collect();
     let n = parts.len();
+    // A database engine gives a user and a password made for the run.
+    let database = parts.first().is_some_and(|mount| {
+        ["database", "db", "postgres", "mysql"]
+            .iter()
+            .any(|word| mount.contains(word))
+    });
+    if n >= 3 && database && matches!(parts[n - 2], "creds" | "static-creds") {
+        return format!("{{{{bao://{path}#username}}}} and {{{{bao://{path}#password}}}}");
+    }
     if n >= 3 && matches!(parts[n - 2], "creds" | "sts") {
         return format!("credentials: [\"aws:{path}\"]");
+    }
+    // A one-time code, and a certificate issued for a name.
+    if n >= 3 && parts[n - 2] == "code" {
+        return format!("{{{{bao://{path}#code}}}}");
+    }
+    if n >= 3 && parts[n - 2] == "issue" {
+        return format!(
+            "{{{{bao://{path}?common_name=<name>#certificate}}}} and #private_key, from the same answer"
+        );
     }
     if n >= 4
         && parts[n - 1] == "token"
@@ -112,28 +168,43 @@ impl Keyholder {
     pub async fn open(cfg: Config, vault: bao::Config) -> Self {
         let (store, open_error) = match Store::open(&vault, &cfg.mount, &cfg.scope).await {
             Ok(store) => (Some(Arc::new(store)), String::new()),
-            Err(e) => {
+            Err(e) if cfg.providers.is_empty() => {
                 log(format!("session not opened: {e}"));
                 (None, e.to_string())
             }
+            Err(e) => {
+                log(format!(
+                    "no session with the vault ({e}); ext:// references to the providers still work"
+                ));
+                (None, e.to_string())
+            }
         };
-        if cfg.scope.is_empty() {
+        if cfg.scope.is_empty() && store.is_some() {
             log(format!(
                 "warning: KEYHOLDER_SCOPE is empty; every reference in mount {:?} is reachable",
                 cfg.mount
             ));
         }
-        let runner = store.as_ref().map(|store| {
-            let store = Arc::clone(store);
+        // With providers defined, commands run even without a vault session:
+        // their references need none.
+        let providers = Arc::new(cfg.providers.clone());
+        let runner = (store.is_some() || !providers.is_empty()).then(|| {
+            let store = store.clone();
             Runner {
                 allow: cfg.allow.clone(),
                 scope: cfg.scope.clone(),
                 dynamic: cfg.dynamic.iter().cloned().collect::<HashSet<_>>(),
-                begin: Box::new(move || Box::new(store.begin()) as Box<dyn Session>),
+                begin: Box::new(move || {
+                    Box::new(Sources {
+                        vault: store.as_ref().map(|store| store.begin()),
+                        providers: Arc::clone(&providers),
+                    }) as Box<dyn Session>
+                }),
                 timeout: cfg.timeout,
                 max_output: 0,
                 base_env: None,
                 search_path: None,
+                helper_program: None,
             }
         });
         Self {
@@ -181,10 +252,28 @@ impl Keyholder {
     }
 
     async fn list(&self) -> Result<ListOutput, Error> {
-        let store = self
-            .store
-            .as_ref()
-            .ok_or_else(|| Error::other(NO_SESSION))?;
+        let providers: Vec<ProviderEntry> = self
+            .cfg
+            .providers
+            .names()
+            .map(|name| ProviderEntry {
+                name: name.to_owned(),
+                usage: format!("{{{{ext://{name}/<entry>}}}}"),
+            })
+            .collect();
+        let Some(store) = &self.store else {
+            if providers.is_empty() {
+                return Err(Error::other(NO_SESSION));
+            }
+            return Ok(ListOutput {
+                scope: self.cfg.scope.clone(),
+                entries: Vec::new(),
+                dynamic: Vec::new(),
+                temporary: Vec::new(),
+                providers,
+                note: PROVIDER_NOTE.trim_start().to_owned(),
+            });
+        };
         let mut out = ListOutput {
             scope: self.cfg.scope.clone(),
             entries: store.list().await?,
@@ -199,8 +288,12 @@ impl Keyholder {
                 .collect(),
             // A session whose policy has no cubbyhole simply has none.
             temporary: store.temporary().await.unwrap_or_default(),
+            providers,
             note: "Use {{vault://path/KEY}} in the args, env or files of keyholder_run.".into(),
         };
+        if !out.providers.is_empty() {
+            out.note += PROVIDER_NOTE;
+        }
         if !out.dynamic.is_empty() {
             out.note += " Dynamic paths are read when the command runs and revoked after it; use them through credentials or {{bao://path#field}}.";
         }
@@ -279,6 +372,23 @@ fn run_schema() -> serde_json::Map<String, Value> {
             "env": map("extra variables for the process; values may contain placeholders, including {{file:VAR}}"),
             "files": map("variables that receive the path of a temporary file holding the value; values may contain placeholders; the file is deleted after the run; {{file:VAR}} in args or env is that same path"),
             "credentials": strings("cloud credentials set the way each CLI expects: aws:<path> (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN) or gcp:<path> (gcloud access token file), for example aws:aws/creds/deploy"),
+            "stdin": { "type": "string", "description": "text for the command's standard input; may contain placeholders; end it with \\n when the program reads a line, as docker login --password-stdin and sudo -S do" },
+            "askpass": {
+                "description": "the answer for a program that asks for a password through a helper instead of taking it as an argument: ssh (password or key passphrase), sudo -A, git over HTTPS. A string answers every question; a list answers by a word of the question, for example [{\"prompt\":\"Username\",\"answer\":\"ci-bot\"},{\"prompt\":\"Password\",\"answer\":\"{{vault://my-project/git/TOKEN}}\"}]",
+                "oneOf": [
+                    { "type": "string" },
+                    { "type": "array", "items": {
+                        "type": "object",
+                        "required": ["answer"],
+                        "additionalProperties": false,
+                        "properties": {
+                            "prompt": { "type": "string", "description": "a word of the question, in any letter case; empty or absent answers every question" },
+                            "answer": { "type": "string", "description": "the answer; may contain placeholders" }
+                        }
+                    } }
+                ]
+            },
+            "ssh_keys": strings("private keys, as placeholders, loaded into an ssh-agent that exists only for this run; ssh, scp, rsync and git over SSH then use them without the key ever being a file. A passphrase, if the key has one, goes in askpass. Linux, macOS and WSL"),
         }
     }))
 }
@@ -375,15 +485,62 @@ mod tests {
         );
         assert_eq!(
             dynamic_use("pki/issue/agent"),
-            "{{bao://pki/issue/agent#<field>}}"
+            "{{bao://pki/issue/agent?common_name=<name>#certificate}} and #private_key, from the same answer"
         );
+        assert_eq!(
+            dynamic_use("totp/code/my-app"),
+            "{{bao://totp/code/my-app#code}}"
+        );
+        assert_eq!(
+            dynamic_use("database/creds/readonly"),
+            "{{bao://database/creds/readonly#username}} and {{bao://database/creds/readonly#password}}"
+        );
+        assert_eq!(
+            dynamic_use("transit/sign/key"),
+            "{{bao://transit/sign/key#<field>}}"
+        );
+    }
+
+    /// With no session, a provider's entry still resolves and a vault
+    /// reference says what is missing.
+    #[tokio::test]
+    async fn providers_work_without_a_vault_session() {
+        let program = crate::testutil::helper_dir()
+            .join(format!("kh-helper{}", std::env::consts::EXE_SUFFIX));
+        let command = json!([program.to_string_lossy(), "provider", "{key}"]).to_string();
+        let providers =
+            Providers::from_vars([("KEYHOLDER_PROVIDER_TOOL".to_owned(), command)]).unwrap();
+        let mut sources = Sources {
+            vault: None,
+            providers: Arc::new(providers),
+        };
+        let entry = Ref::external("tool/work/github", "1");
+        assert_eq!(
+            sources.resolve(&entry).await.unwrap(),
+            "pw-fake-from-a-provider"
+        );
+        let stored = Ref::stored("my-project/dev", "API_TOKEN");
+        assert_eq!(
+            sources.resolve(&stored).await.unwrap_err().to_string(),
+            NO_SESSION
+        );
+        assert!(sources.finish().await.is_empty());
     }
 
     #[test]
     fn run_schema_requires_only_the_command() {
         let schema = run_schema();
         assert_eq!(schema["required"], json!(["command"]));
-        for field in ["command", "args", "env", "files", "credentials"] {
+        for field in [
+            "command",
+            "args",
+            "env",
+            "files",
+            "credentials",
+            "stdin",
+            "askpass",
+            "ssh_keys",
+        ] {
             assert!(schema["properties"].get(field).is_some(), "{field}");
         }
     }
