@@ -6,7 +6,7 @@
 //! and blocks the prompt, so the line never reaches the model. Any other
 //! prompt passes untouched.
 
-use std::io::{IsTerminal, Read};
+use std::io::Read;
 use std::path::PathBuf;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -136,22 +136,16 @@ pub async fn run(args: &[String]) -> i32 {
             }
             0
         }
-        [] => {
-            let kept = match read_value() {
-                Ok(value) => keep(&inbox::project_dir(), &value, Duration::ZERO).await,
-                Err(e) => Err(e),
-            };
-            match kept {
-                Ok(kept) => {
-                    println!("{kept}");
-                    0
-                }
-                Err(e) => {
-                    eprintln!("keyholder-mcp stash: {e}");
-                    1
-                }
+        [] => match typed_here().await {
+            Ok(kept) => {
+                println!("{kept}");
+                0
             }
-        }
+            Err(e) => {
+                eprintln!("keyholder-mcp stash: {e}");
+                1
+            }
+        },
         _ => {
             eprintln!("{USAGE}");
             2
@@ -159,20 +153,39 @@ pub async fn run(args: &[String]) -> i32 {
     }
 }
 
+/// The direct mode: reads the value here and hands it to the session.
+#[cfg(unix)]
+async fn typed_here() -> Result<String> {
+    let value = read_value()?;
+    keep(&inbox::project_dir(), &value, Duration::ZERO).await
+}
+
+/// Where no session can take a value, nothing is read: the terminal would
+/// show what the user types.
+#[cfg(not(unix))]
+async fn typed_here() -> Result<String> {
+    keep(&inbox::project_dir(), "", Duration::ZERO).await
+}
+
 /// Reads the value from stdin: one line, typed without echo when stdin is a
 /// terminal.
+#[cfg(unix)]
 fn read_value() -> Result<String> {
+    use std::io::IsTerminal;
+
     let stdin = std::io::stdin();
-    let hidden = stdin.is_terminal().then(echo::Off::new);
-    if hidden.is_some() {
-        eprint!("Value (not shown): ");
-    }
+    let terminal = stdin.is_terminal();
     let mut line = String::new();
-    let read = stdin.read_line(&mut line);
-    if hidden.is_some() {
+    let read = {
+        let _quiet = terminal.then(echo::Off::new);
+        if terminal {
+            eprint!("Value (not shown): ");
+        }
+        stdin.read_line(&mut line)
+    };
+    if terminal {
         eprintln!();
     }
-    drop(hidden);
     read.map_err(|e| Error::other(format!("read the value: {e}")))?;
     let value = line.trim_end_matches(['\r', '\n']);
     if value.is_empty() {
@@ -182,11 +195,10 @@ fn read_value() -> Result<String> {
 }
 
 /// Turns the terminal's echo off while a value is typed.
+#[cfg(unix)]
 mod echo {
-    #[cfg(unix)]
     pub struct Off(Option<libc::termios>);
 
-    #[cfg(unix)]
     impl Off {
         pub fn new() -> Self {
             // SAFETY: termios is plain data, so zeroed is a valid value to
@@ -205,23 +217,12 @@ mod echo {
         }
     }
 
-    #[cfg(unix)]
     impl Drop for Off {
         fn drop(&mut self) {
             if let Some(saved) = self.0 {
                 // SAFETY: restores the settings read above for the same descriptor.
                 unsafe { libc::tcsetattr(0, libc::TCSANOW, &saved) };
             }
-        }
-    }
-
-    #[cfg(not(unix))]
-    pub struct Off;
-
-    #[cfg(not(unix))]
-    impl Off {
-        pub fn new() -> Self {
-            Self
         }
     }
 }
