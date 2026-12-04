@@ -4,18 +4,18 @@
 
 At the end you will see an OpenBao server that keeps its data on disk and speaks TLS: initialized once, unsealed with 2 of 3 keys, set up without keeping the root token, used by Keyholder over TLS, sealed again by a restart, unsealed, and backed up.
 
-Every command and output below comes from a real run, recorded in `demo/tutorials/server/expected/` and checked by `run.sh --check`. The steps, and why each one is there, are in the [persistent vault guide](../server.md).
+Every command and output below comes from a real run, recorded in `demo/tutorials/server/expected/` and checked by `kh-tutorials check`. The steps, and why each one is there, are in the [persistent vault guide](../server.md).
 
 **What is different from a real install.** The server runs [`deploy/server.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/server.hcl) itself, with its paths moved to a temporary directory and its port moved to 18200. The certificate authority is created for the run. The unseal keys, the root token and the administrator's password stay in that temporary directory and are deleted with it.
 
 ## Run it
 
 ```bash
-bash demo/tutorials/server/run.sh all       # needs bao, openssl, python3, curl and go
-bash demo/tutorials/server/run.sh --check
+cargo run -p kh-tutorials -- run server
+cargo run -p kh-tutorials -- check server
 ```
 
-Script: [`demo/tutorials/server/run.sh`](https://github.com/Mpaape/keyholder-mcp/blob/main/demo/tutorials/server/run.sh). Policies: [`policy-project-read.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/policy-project-read.hcl) and [`policy-admin.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/policy-admin.hcl).
+Source: [`tools/tutorials/src/tutorials/server.rs`](https://github.com/Mpaape/keyholder-mcp/blob/main/tools/tutorials/src/tutorials/server.rs). Policies: [`policy-project-read.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/policy-project-read.hcl) and [`policy-admin.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/policy-admin.hcl).
 
 ## 1. Initialize once, unseal with 2 of 3 keys
 

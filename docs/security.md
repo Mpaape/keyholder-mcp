@@ -18,6 +18,8 @@ Keyholder reduces how far a credential leak can go: values stay out of the conve
 | A runaway command | Timeout and 64 KiB output cap | [Configuration](configuration.md#keyholder_run) |
 | A cloud key outlives the task | Dynamic credentials read at execution and revoked when the command ends (AWS IAM users are deleted) | [Cloud credentials](tutorials/cloud.md) |
 | The agent picks any engine path | Dynamic paths must be listed in `KEYHOLDER_DYNAMIC`, checked before the read | [Cloud credentials](tutorials/cloud.md) |
+| A secret that is not in the vault gets pasted into the chat | `/kh`: a prompt hook keeps the value in the vault and blocks the line before the model receives it | [Handing over a secret](tutorials/handover.md) |
+| Another session or token reads a value handed over with `/kh` | The value is in the session token's own cubbyhole, which no other token can read; it expires and dies with the token | [Handing over a secret](tutorials/handover.md) |
 
 ## Compared with other MCP servers
 
@@ -28,10 +30,34 @@ The other OpenBao and Vault MCP servers we found expose a tool that reads a secr
 These are not bugs; they are the edge of what this design can do.
 
 - **The executed command receives the value.** Any real use of a credential does. The guarantee is about the conversation with the model, not the process that uses the secret.
-- **Masking matches the exact value only.** An allowed interpreter can encode it and escape; the [masking tutorial](tutorials/masking.md) demonstrates it. Keep shells and interpreters out of `KEYHOLDER_ALLOW`.
+- **Masking covers the forms it knows.** The value as it is, and in base64, hexadecimal, URL encoding and as a JSON string. An allowed interpreter can transform it some other way and escape; the [masking tutorial](tutorials/masking.md) demonstrates it. Keep shells and interpreters out of `KEYHOLDER_ALLOW`.
 - **A hostile agent with your OS user can bypass the boundary.** It could read the server's memory or start processes outside MCP. Keyholder does not run as a separate user.
 - **KV secrets have no lease.** A static secret is valid until you rotate it; only the session token expires. Use [dynamic credentials](configuration.md#dynamic-credentials) where the cloud allows it.
 - **Not every dynamic credential can be revoked.** AWS STS credentials and GCP access tokens only expire (at least 15 minutes for STS, up to an hour for GCP tokens). Prefer AWS `iam_user` roles when the key must die with the command.
+- **A `/kh` line is typed into the chat client.** The model does not get it, but the client and other prompt hooks on the machine do; and `/kh` works on Linux, macOS and WSL, in Claude Code. The [next section](#a-secret-typed-in-the-chat-kh) has every limit.
+
+## A secret typed in the chat (`/kh`)
+
+`/kh <value>` hands the agent a secret that is not in the vault, without pasting it into the conversation. How it works: [Configuration](configuration.md#kh-a-secret-handed-over-in-the-chat).
+
+What it protects:
+
+- **The model does not receive the line.** A prompt hook sees it first and blocks the prompt. A blocked prompt costs zero model turns.
+- **The hook fails closed.** Once a line is a `/kh` line it is always blocked, even when no session could take the value.
+- **The value is private to the session.** It is kept in the session token's own cubbyhole in OpenBao: no other token, not even root, can read it, and OpenBao destroys it when the token expires or is revoked. It also expires after `KEYHOLDER_TEMP_TTL`.
+- **The reference, never the value.** The hook's answer, `keyholder_list`, the audit line and every error carry `kh://<id>` only. Output is masked as with any reference.
+- **The way in is local and private.** The value goes from the hook to the server over a Unix socket in a directory only your user can enter (mode 0700), and the peer must be the same OS user.
+
+Its limits, verified by testing against Claude Code 2.1.336:
+
+1. **Linux, macOS and WSL only.** The hook and the server talk over a Unix socket. On native Windows the hook still blocks the line and says so; use WSL.
+2. **Claude Code only, for the `/kh` line.** It needs a prompt hook that can block. With other clients, use `keyholder-mcp stash` in a terminal.
+3. **The line is typed into the chat client.** The model does not get it, but the client itself and **other prompt hooks installed on the machine receive the same line**. A memory or logging tool with its own `UserPromptSubmit` hook will record the value and may replay it to the model later. Claude Code's documentation also says a blocked prompt can remain in local files such as prompt history. If such tools are installed, use `keyholder-mcp stash` in a terminal instead.
+4. **The same limits as every reference.** The executed command receives the value, and masking covers the value and its common encodings, not every transformation.
+
+`keyholder-mcp stash`, run in a terminal in the project directory, is the safest way: it reads the value without echo and the value never touches the chat client.
+
+No MCP prompt is offered for this, on purpose: tested with Claude Code 2.1, the arguments of an MCP prompt are sent to the model.
 
 ## Execution modes
 

@@ -1,0 +1,41 @@
+# A private key from the vault, in an ssh-agent that lives for one run
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"ssh","args":["-p","2222","-o","BatchMode=yes","deploy@127.0.0.1","whoami"],"ssh_keys":["{{vault://my-project/ssh/PRIVATE_KEY}}"]}' keyholder_run '{"command":"ssh","args":["-p","2222","-o","BatchMode=yes","deploy@127.0.0.1","whoami"]}'
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/ssh/PRIVATE_KEY"
+  ],
+  "stderr": "",
+  "stdout": "deploy\n"
+}
+### keyholder_run
+{
+  "exit_code": 255,
+  "refs_used": [],
+  "stderr": "deploy@127.0.0.1: Permission denied (publickey,password).\r\n",
+  "stdout": ""
+}
+--- stderr
+<timestamp> audit cmd="ssh" refs=[vault://my-project/ssh/PRIVATE_KEY] exit=0 dur=<duration> status=ok
+<timestamp> audit cmd="ssh" refs=[] exit=255 dur=<duration> status=ok
+exit_code=0
+
+The second call has no ssh_keys: the key was never a file and the agent ended with the first run, so nothing is left to log in with.
+
+A key locked by a passphrase: the key goes in ssh_keys and its passphrase in askpass.
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"ssh","args":["-p","2222","-o","BatchMode=yes","deploy@127.0.0.1","whoami"],"ssh_keys":["{{vault://my-project/ssh/LOCKED_KEY}}"],"askpass":"{{vault://my-project/ssh/PASSPHRASE}}"}'
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/ssh/PASSPHRASE",
+    "vault://my-project/ssh/LOCKED_KEY"
+  ],
+  "stderr": "",
+  "stdout": "deploy\n"
+}
+--- stderr
+<timestamp> audit cmd="ssh" refs=[vault://my-project/ssh/PASSPHRASE vault://my-project/ssh/LOCKED_KEY] exit=0 dur=<duration> status=ok
+exit_code=0

@@ -12,7 +12,7 @@ MCP is the discovery and invocation interface. What protects and injects the sec
 
 - It does not protect against a deliberately hostile agent running as your OS user.
 - "Not exposed to the model" does not mean "no process ever touches the secret": the executed process receives the value. Each execution mode states its guarantee ([Security model](security.md#execution-modes)).
-- Output masking is a defense, not a mathematical guarantee: an encoded value escapes.
+- Output masking is a defense, not a mathematical guarantee: it covers the value and its common encodings, and a value transformed some other way escapes.
 - Out of scope: managing AWS or GCP IAM, team use, monetization.
 
 ## 3. Base decision
@@ -46,6 +46,7 @@ Alternative considered: KeePassXC with [`kdbx`](https://github.com/yarrasys/kdbx
 | R12 | Safe argument substitution, no shell concatenation | Done |
 | R13 | Audit without values | Done |
 | R14 | Contribute to an upstream project | Planned |
+| R15 | A secret the user gives during the conversation does not pass through the model | Done: `/kh` with a prompt hook in Claude Code, `keyholder-mcp stash` in a terminal for any client; Linux, macOS and WSL ([limits](security.md#a-secret-typed-in-the-chat-kh)) |
 
 ## 5. MCP surface
 
@@ -54,11 +55,13 @@ Names and actions, never values. No tool returns a value in clear.
 | Tool | Does | Returns | Status |
 | --- | --- | --- | --- |
 | `keyholder_status` | Vault and session status | Sealed or not, remaining TTL, policies | Implemented |
-| `keyholder_list` | Lists the references in the project scope | `vault://` names and versions | Implemented |
-| `keyholder_run` | Runs an allowed command, resolving `{{vault://...}}` in `args` and `env` at execution time | Masked output, exit code, references used | Implemented |
+| `keyholder_list` | Lists the references in the project scope and the values the user handed over with `/kh` | `vault://` names and versions; `kh://` names and remaining time | Implemented |
+| `keyholder_run` | Runs an allowed command, resolving `{{vault://...}}` and `{{kh://...}}` in `args` and `env` at execution time | Masked output, exit code, references used | Implemented |
 | `keyholder_request_access` | Asks the human for temporary access | Pending, approved or denied; never the token | Planned |
 
 Field-by-field reference: [Configuration](configuration.md#tools).
+
+A secret the user hands over does not come in through MCP at all. No MCP prompt is offered for it, on purpose: tested with Claude Code 2.1, the arguments of an MCP prompt are sent to the model. `/kh` is a prompt hook of the chat client instead, which blocks the line before the model receives it ([configuration](configuration.md#kh-a-secret-handed-over-in-the-chat)).
 
 ## 6. Execution modes
 
@@ -95,6 +98,8 @@ Against `bao server -dev` 2.7.1, recorded and re-checked by the [tutorials](tuto
 
 - A persistent server from [`deploy/server.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/server.hcl): Raft storage, TLS, init, Shamir unseal, root token revoked after setup, Keyholder over TLS with `BAO_CACERT`, sealed again after a restart without consuming the wrapped token, snapshot backup ([tutorial](tutorials/server.md), in CI).
 
+- A value typed in the chat as `/kh <value>`: the prompt hook kept it in the session token's cubbyhole and blocked the line; the API received the typed value while the agent read `[hidden:kh://<id>]`; it expired after its TTL; a second session could not list or use it; a `/kh` line was blocked even with no session to take it ([tutorial](tutorials/handover.md), in CI). Tested with Claude Code 2.1.336: the blocked prompt cost zero model turns, and other prompt hooks installed on the machine received the same line.
+
 Not yet tested: the GCP plugin and real AWS accounts.
 
 ## 9. Open decisions
@@ -104,8 +109,9 @@ Not yet tested: the GCP plugin and real AWS accounts.
 3. GCP credential: service account JSON key or dynamic OAuth token.
 4. Agent writes to the vault: a dedicated path, or none.
 5. Token delivery: today `BAO_WRAPPING_TOKEN` in the client's environment, worthless once unwrapped. A local prompt or socket may follow.
+6. ~~How the user gives the agent a secret that is not in the vault.~~ Decided: `/kh`, a prompt hook that blocks the line and keeps the value in the session token's cubbyhole, with `keyholder-mcp stash` in a terminal as the way that never touches the chat client. Not an MCP prompt: its arguments are sent to the model.
 
-Decided: OpenBao as the vault; Go as the language; MIT license; OpenBao inside WSL or a container on Windows.
+Decided: OpenBao as the vault; Rust as the language (originally Go, through 0.4.1; rewritten in Rust in 0.5.0 so the whole project is one stack); MIT license; OpenBao inside WSL or a container on Windows.
 
 ## 10. Acceptance criteria
 
@@ -126,5 +132,6 @@ Decided: OpenBao as the vault; Go as the language; MIT license; OpenBao inside W
 2. ~~**Dynamic credentials:** OpenBao AWS and GCP plugins mapped to environment variables~~: done in v0.2.0. AWS `iam_user` credentials are revoked after the run; STS and GCP tokens expire on their own.
 3. **`keyholder_request_access`:** the agent asks, the human approves with TOTP, a new wrapped token reaches the server.
 4. ~~**Persistent server guide:** storage, TLS and unseal~~: done in v0.3.0 ([persistent vault](server.md)).
-5. **SSH and browser adapters.**
+5. ~~**SSH**~~: done in v0.5.0, with the program's own mechanisms instead of an adapter: `askpass` for a password or a passphrase and `ssh_keys` for a key in an agent of the run ([logins](tutorials/logins.md)). A browser adapter remains.
+7. ~~**Stores besides OpenBao**~~: done in v0.5.0 as [providers](configuration.md#providers), for password managers and other stores with a command-line tool, and as [login methods](configuration.md#logging-in-to-the-vault) for the vault itself.
 6. ~~**Upstream:** propose "run with injected variables"~~: shipped as `keyholder-mcp exec` ([configuration](configuration.md#exec-a-service-with-secrets-in-its-environment)); temporary access to an existing project remains.

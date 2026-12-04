@@ -1,0 +1,14 @@
+# git over SSH: the same askpass answer reaches the ssh that git starts
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"git","args":["ls-remote","ssh://deploy@127.0.0.1:2222/home/deploy/project.git"],"askpass":"{{vault://my-project/ssh/PASSWORD}}"}'
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/ssh/PASSWORD"
+  ],
+  "stderr": "",
+  "stdout": "e671ae18091b1548b1c7f8549eac921a9ce71e82\tHEAD\ne671ae18091b1548b1c7f8549eac921a9ce71e82\trefs/heads/main\n"
+}
+--- stderr
+<timestamp> audit cmd="git" refs=[vault://my-project/ssh/PASSWORD] exit=0 dur=<duration> status=ok
+exit_code=0

@@ -20,12 +20,12 @@ dist/
 build/
 .DS_Store
 
-# Binaries
-/keyholder-mcp
+# Build output
+/target/
 *.exe
 
 # Documentation site build
-site/
+/site/
 
 # Claude Code personal settings
 .claude/settings.local.json

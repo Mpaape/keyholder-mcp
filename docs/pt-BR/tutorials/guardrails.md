@@ -4,16 +4,16 @@
 
 Ao final você vai ver o escopo do projeto, a lista de comandos permitidos e o filtro de ambiente recusarem o que devem, mesmo com uma política ampla no cofre.
 
-Cada comando e cada saída abaixo vêm de uma execução real, gravada em `demo/tutorials/guardrails/expected/` e conferida por `run.sh --check`. As saídas são do programa, em inglês.
+Cada comando e cada saída abaixo vêm de uma execução real, gravada em `demo/tutorials/guardrails/expected/` e conferida por `kh-tutorials check`. As saídas são do programa, em inglês.
 
 ## Como rodar
 
 ```bash
-bash demo/tutorials/guardrails/run.sh all
-bash demo/tutorials/guardrails/run.sh --check
+cargo run -p kh-tutorials -- run guardrails
+cargo run -p kh-tutorials -- check guardrails
 ```
 
-Script: [`demo/tutorials/guardrails/run.sh`](https://github.com/Mpaape/keyholder-mcp/blob/main/demo/tutorials/guardrails/run.sh).
+Fonte: [`tools/tutorials/src/tutorials/guardrails.rs`](https://github.com/Mpaape/keyholder-mcp/blob/main/tools/tutorials/src/tutorials/guardrails.rs).
 
 ## 1. Só o escopo do projeto
 

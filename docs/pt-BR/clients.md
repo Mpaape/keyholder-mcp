@@ -48,6 +48,40 @@ No `.mcp.json` na raiz do projeto, o Claude Code expande `${VAR}` a partir do se
 
 Confira com `claude mcp get keyholder` ou `/mcp` dentro do Claude Code.
 
+### `/kh`: entregar um segredo pelo chat
+
+Quando o agente precisa de um segredo que não está no cofre, um hook de prompt deixa você digitá-lo no chat sem o modelo recebê-lo. Acrescente um hook `UserPromptSubmit` ([documentação oficial](https://code.claude.com/docs/en/hooks)) ao `.claude/settings.json` (projeto) ou ao `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "keyholder-mcp stash --hook" } ] }
+    ]
+  }
+}
+```
+
+O `keyholder-mcp` precisa estar no `PATH` com que o Claude Code roda os hooks. Depois digite o valor após `/kh`:
+
+```text
+/kh pw-fake-typed-in-the-chat
+```
+
+O hook entrega o valor ao servidor Keyholder daquele projeto e bloqueia o prompt, então a linha nunca chega ao modelo. A sua tela mostra (a mensagem é do programa, em inglês):
+
+```text
+Keyholder kept the value in the vault as {{kh://k7f3a9qd}} (expires in 1h). It was not sent to the model. Now tell the agent what to do with it, by that reference.
+```
+
+Depois peça o que precisa por essa referência, por exemplo "entre na API de staging com `{{kh://k7f3a9qd}}`". Qualquer prompt que não seja uma linha `/kh` passa intacto.
+
+- **Sistemas:** Linux, macOS e WSL. No Windows nativo o hook ainda bloqueia a linha e avisa.
+- **Quem ainda recebe a linha:** o próprio Claude Code e todo outro hook `UserPromptSubmit` instalado na máquina. Com uma ferramenta de memória ou de log que tenha um hook desses, use o `keyholder-mcp stash` num terminal.
+- **Sem o hook:** o Keyholder nunca vê a linha e não segura nada. Instale o hook antes de usar `/kh`.
+
+Como funciona e cada opção: [Configuração](configuration.md#kh-um-segredo-entregue-no-chat). Os limites, ditos claramente: [Modelo de segurança](security.md#um-segredo-digitado-no-chat-kh).
+
 ## Cursor
 
 Em `.cursor/mcp.json` (projeto) ou `~/.cursor/mcp.json` (global) ([documentação oficial](https://cursor.com/docs/mcp)); o Cursor expande `${env:NOME}`:
@@ -104,15 +138,19 @@ As proteções continuam valendo: quem decide o que roda são `KEYHOLDER_ALLOW` 
 
 Qualquer cliente que inicie um servidor stdio com um comando e variáveis de ambiente funciona: o comando é `keyholder-mcp`, sem argumentos, e as variáveis estão em [Configuração](configuration.md#variaveis-de-ambiente).
 
+A linha `/kh` só funciona no Claude Code: ela depende de um hook de prompt capaz de bloquear. Com qualquer outro cliente, entregue o segredo por um terminal: [`keyholder-mcp stash`](configuration.md#keyholder-mcp-stash).
+
 ## O que o agente vê
 
 | Tool | Devolve |
 | --- | --- |
 | `keyholder_status` | Estado do cofre e da sessão, TTL, políticas; nunca o token |
-| `keyholder_list` | Nomes de referências `vault://` no escopo |
+| `keyholder_list` | Nomes de referências `vault://` no escopo e os nomes `kh://` dos valores que o usuário entregou |
 | `keyholder_run` | Código de saída, stdout e stderr mascarados, referências usadas |
 
 Entradas e saídas campo a campo: [Configuração → Tools](configuration.md#tools).
 
-!!! note "Verificado"
-    Os comandos e formatos de arquivo desta página vêm da documentação oficial de cada cliente, nos links acima. Os tutoriais exercitam o servidor com o `khcall`; os clientes em si não rodam no CI.
+> [!NOTE]
+> **Verificado**
+>
+> Os comandos e formatos de arquivo desta página vêm da documentação oficial de cada cliente, nos links acima. Os tutoriais exercitam o servidor com o `khcall`; os clientes em si não rodam no CI. O hook do `/kh` foi testado com o Claude Code 2.1.336.

@@ -1,111 +1,56 @@
----
-title: Keyholder MCP
-hide:
-  - navigation
-  - toc
----
+# Seu agente de IA usa a credencial. E nunca a vê.
 
-<div class="kh-home" markdown>
+<p class="lede">O Keyholder MCP é um servidor <a href="https://modelcontextprotocol.io">MCP</a> sobre o <a href="https://openbao.org">OpenBao</a> ou o HashiCorp Vault, ou sobre o gerenciador de senhas que você já usa. O agente escreve uma referência; o Keyholder coloca o valor real no comando só na hora de executar e devolve a saída com o valor mascarado. O acesso acaba sozinho.</p>
 
-# Keyholder MCP
+<p class="actions"><a href="getting-started.md">Começar</a><a href="tutorials/index.md">Tutoriais</a><a href="https://github.com/Mpaape/keyholder-mcp/releases">Baixar</a></p>
 
-<div class="kh-hero" markdown>
-
-<div markdown>
-
-<p class="kh-hero__title">Seu agente de IA usa a credencial. E nunca a vê.</p>
-
-<p class="kh-hero__lede">O Keyholder MCP é um servidor <a href="https://modelcontextprotocol.io">MCP</a> sobre o <a href="https://openbao.org">OpenBao</a>. O agente escreve uma referência; o Keyholder coloca o valor real no comando só na hora de executar e devolve a saída com o valor mascarado. O acesso acaba sozinho.</p>
-
-[Começar](getting-started.md){ .md-button .md-button--primary } [Baixar](https://github.com/Mpaape/keyholder-mcp/releases){ .md-button }
-
-</div>
-
-<div class="kh-demo" aria-label="Uma requisição vista pela API e pelo agente">
-  <div class="kh-demo__pane">
-    <p class="kh-demo__who">O agente pede ao keyholder_run</p>
-<pre class="kh-demo__code">curl -sS \
-  -H "Authorization: Bearer <span class="kh-ref">{{vault://my-project/dev/API_TOKEN}}</span>" \
-  <span class="kh-ref">{{vault://my-project/dev/API_URL}}</span></pre>
-  </div>
-  <div class="kh-demo__fork" aria-hidden="true"></div>
-  <div class="kh-demo__split">
-    <div class="kh-demo__pane kh-demo__pane--api">
-      <p class="kh-demo__who">A API recebe</p>
-<pre class="kh-demo__code">Authorization: Bearer
-<span class="kh-value">tok-fake-not-a-real-secret</span></pre>
-    </div>
-    <div class="kh-demo__pane kh-demo__pane--agent">
-      <p class="kh-demo__who">O agente lê de volta</p>
-<pre class="kh-demo__code">api says: hello, caller with
-header Authorization: Bearer
-<span class="kh-hidden">[hidden:vault://my-project/dev/API_TOKEN]</span></pre>
-    </div>
-  </div>
-  <p class="kh-demo__note">Uma execução gravada com um token falso, conferida a cada build do CI: <a href="tutorials/quickstart/">veja o início rápido</a>.</p>
-</div>
-
-</div>
+<!-- kh:demo -->
 
 ## Por que não dar a chave ao agente
 
-Agentes precisam de chaves de API, credenciais de nuvem e tokens para fazer trabalho real. Colada no chat, num `.env` ou num comando escrito pelo modelo, a credencial vai parar na conversa, em logs e em lugares que você vai esquecer. Os outros servidores MCP de OpenBao e Vault que encontramos têm uma tool que lê o segredo para o modelo. O Keyholder não tem nenhuma: o modelo só segura nomes.
+Agentes precisam de chaves de API, senhas, credenciais de nuvem e tokens para fazer trabalho real. Colada no chat, num `.env` ou num comando escrito pelo modelo, a credencial vai parar na conversa, em logs e em lugares que você vai esquecer. Os outros servidores MCP de OpenBao e Vault que encontramos têm uma tool que lê o segredo para o modelo. O Keyholder não tem nenhuma: o modelo só segura nomes.
 
 ## Uma execução, do começo ao fim
 
-<ol class="kh-steps">
-  <li><strong>Você guarda o segredo</strong><p>No OpenBao, um caminho por projeto. Pela interface web do OpenBao ou pela CLI <code>bao</code>, fora do chat.</p></li>
-  <li><strong>Você emite uma sessão</strong><p>Um token embrulhado, de uso único, com TTL, entregue ao <code>keyholder-mcp</code> pelo ambiente dele.</p></li>
-  <li><strong>O agente roda um comando</strong><p>Ele envia <code>{{vault://…}}</code>. O Keyholder resolve na execução, roda um comando permitido sem shell e mascara a saída.</p></li>
-  <li><strong>O acesso acaba</strong><p>No fim do TTL toda chamada falha com uma mensagem clara. Você renova fora do chat; o agente não consegue.</p></li>
-</ol>
+1. **Você guarda o segredo.** No OpenBao, um caminho por projeto, pela interface web do OpenBao ou pela CLI `bao`, fora do chat.
+2. **Você emite uma sessão.** Um token embrulhado, de uso único, com TTL, entregue ao `keyholder-mcp` pelo ambiente dele.
+3. **O agente roda um comando.** Ele envia `{{vault://…}}`. O Keyholder resolve na execução, roda um comando permitido sem shell e mascara a saída.
+4. **O acesso acaba.** No fim do TTL toda chamada falha com uma mensagem clara. Você renova fora do chat; o agente não consegue.
 
-## Comparação
+## Todo jeito de um programa receber uma credencial
 
-<div class="kh-compare" markdown>
-
-| | Keyholder MCP | [mcp-vault](https://github.com/Cloud-Temple/mcp-vault) | [openbao-mcp](https://github.com/Knuckles-Team/openbao-mcp) | [vault-mcp-server](https://github.com/hashicorp/vault-mcp-server) |
-| --- | --- | --- | --- | --- |
-| Cofre | OpenBao | OpenBao, embutido | OpenBao | HashiCorp Vault |
-| O modelo recebe valores | <span class="kh-yes">Nunca</span> | <span class="kh-no">Sim, documentado</span> | <span class="kh-no">Tem tool de leitura</span> | <span class="kh-no">Sim, documentado</span> |
-| Valor injetado na execução | <span class="kh-yes">Sim</span> | <span class="kh-unk">Não documentado</span> | <span class="kh-unk">Não documentado</span> | <span class="kh-unk">Não documentado</span> |
-| Saída mascarada | <span class="kh-yes">Sim</span> | <span class="kh-unk">Não documentado</span> | <span class="kh-unk">Não documentado</span> | <span class="kh-unk">Não documentado</span> |
-| Credencial de nuvem por execução | <span class="kh-yes">AWS, GCP; revogada depois</span> | <span class="kh-unk">Não documentado</span> | <span class="kh-unk">Não documentado</span> | <span class="kh-unk">Não documentado</span> |
-| Acesso temporário | <span class="kh-yes">Token embrulhado, TTL</span> | <span class="kh-yes">Wrapping, CA de SSH, PKI</span> | <span class="kh-unk">Não documentado</span> | <span class="kh-unk">Não documentado</span> |
-| O que o agente faz | Roda comandos permitidos | 39 tools: segredos, SSH, PKI, políticas | Operações do cofre | Mounts, KV, PKI |
-
-</div>
-
-Pelo README de cada projeto em 2026-10-14. Eles administram o cofre pelo agente; o Keyholder só deixa o agente usá-lo. Detalhes e fontes: [Comparação](comparison.md).
+| O programa recebe | Você escreve no `keyholder_run` | Onde ver |
+| --- | --- | --- |
+| num argumento ou cabeçalho: curl e a maioria dos clientes de API | um placeholder em `args` | [Início rápido](tutorials/quickstart.md) |
+| numa variável de ambiente: `GH_TOKEN`, `PGPASSWORD` | um placeholder em `env` | [Configuração](configuration.md#keyholder_run) |
+| de um arquivo: `curl -K`, `ssh -i`, um kubeconfig | `files`, e `{{file:NOME}}` para o caminho | [Início rápido](tutorials/quickstart.md) |
+| pela entrada padrão: `sudo -S`, `su`, `docker login --password-stdin` | `stdin` | [Logins](tutorials/logins.md) |
+| perguntando a um auxiliar: ssh com senha, `sudo -A`, git | `askpass` | [Logins](tutorials/logins.md) |
+| como chave privada: ssh, scp, git por SSH | `ssh_keys`, um agente só para aquela execução | [Logins](tutorials/logins.md) |
+| perguntando no terminal e em nenhum outro lugar | `prompts`, digitado num terminal da execução | [Logins](tutorials/logins.md) |
+| como credencial de nuvem criada para uma execução: aws, gcloud | `credentials` | [Credenciais de nuvem](tutorials/cloud.md) |
+| como código de uso único, certificado ou usuário de banco criado para a execução | `{{bao://caminho#campo}}` | [Segredos criados na hora do uso](tutorials/engines.md) |
+| do seu gerenciador de senhas: pass, 1Password, Bitwarden, as chaves do sistema | `{{ext://provedor/entrada}}`, sem precisar de cofre | [Um gerenciador de senhas como cofre](tutorials/providers.md) |
+| de você, digitada no chat sem o modelo ver | `/kh`, depois `{{kh://id}}` | [Entregar um segredo no chat](tutorials/handover.md) |
 
 ## O que protege, e o que não
 
-<div class="kh-two" markdown>
-
-<div markdown>
-
 **Protege**
 
-- Os valores ficam fora do chat, dos resultados das tools, dos erros e dos logs.
+- Os valores ficam fora do chat, dos resultados das tools, dos erros e dos logs, como são e também em base64, hexadecimal e codificação de URL.
 - Um token de sessão vazado morre com o TTL; um token embrulhado funciona uma vez.
 - Só rodam os comandos que você nomeia, e nunca por um shell.
 - Referências fora do escopo do projeto são recusadas.
-
-</div>
-
-<div markdown>
+- Um segredo que você digita como `/kh ...` no Claude Code fica guardado no cofre e nunca é enviado ao modelo.
 
 **Não protege**
 
 - O comando executado recebe o valor: ele precisa dele.
-- Um valor codificado escapa: um interpretador liberado contorna o mascaramento, como mostra [o tutorial de mascaramento](tutorials/masking.md).
+- Nem toda transformação de um valor é pega: um interpretador liberado ainda contorna o mascaramento, como mostra [o tutorial de mascaramento](tutorials/masking.md).
+- Uma linha `/kh` continua visível para o próprio cliente de chat e para outros hooks de prompt instalados na máquina.
 - Um agente hostil rodando com o seu usuário do sistema.
 
-</div>
-
-</div>
-
-A lista completa está no [modelo de segurança](security.md).
+A lista completa está no [modelo de segurança](security.md), e a diferença para os outros servidores MCP de cofre está em [Comparação](comparison.md).
 
 ## Comece em cinco minutos
 
@@ -117,8 +62,6 @@ bao policy write my-project-read deploy/policy-project-read.hcl
 bao token create -policy=my-project-read -ttl=8h -explicit-max-ttl=8h -wrap-ttl=5m -field=wrapping_token
 ```
 
-Depois cadastre o `keyholder-mcp` no [Claude Code, Cursor ou Codex](clients.md) com esse token embrulhado. Cada passo explicado: [Começando](getting-started.md). Cada comportamento, com saída real: [Tutoriais](tutorials/index.md).
+Depois cadastre o `keyholder-mcp` no [Claude Code, Cursor ou Codex](clients.md) com esse token embrulhado. Cada passo explicado: [Começando](getting-started.md). Cada comportamento, com saída real: [Tutoriais](tutorials/index.md). Para segredos reais, rode um [cofre persistente](server.md).
 
-Versão 0.4.1, licença MIT. [Código, issues e releases no GitHub](https://github.com/Mpaape/keyholder-mcp). CLIs de nuvem recebem uma credencial criada para cada execução: [credenciais de nuvem](tutorials/cloud.md). Para segredos reais, rode um [cofre persistente](server.md). Próximos passos no [roteiro](spec.md#11-roteiro): pedidos de acesso pelo agente, SSH.
-
-</div>
+Versão <!-- kh:version -->, licença MIT, escrito em Rust. [Código, issues e releases no GitHub](https://github.com/Mpaape/keyholder-mcp).

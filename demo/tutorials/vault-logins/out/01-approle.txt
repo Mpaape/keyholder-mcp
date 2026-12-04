@@ -1,0 +1,43 @@
+# AppRole: the human creates a role; Keyholder logs in with its two ids
+
+$ bao auth enable approle
+Success! Enabled approle auth method at: approle/
+exit_code=0
+
+$ bao write auth/approle/role/agent token_policies=my-project-read token_ttl=1h token_max_ttl=1h secret_id_ttl=10m
+Success! Data written to: auth/approle/role/agent
+exit_code=0
+
+The human reads the role id and creates a secret id, outside the chat. The records show them by name.
+
+$ BAO_ROLE_ID=<role id> BAO_SECRET_ID=<secret id> khcall keyholder_status keyholder_run '{"command":"curl","args":["-sS","-H","Authorization: Bearer {{vault://my-project/dev/API_TOKEN}}","http://127.0.0.1:18080/"]}'
+### keyholder_status
+{
+  "addr": "http://127.0.0.1:18200",
+  "initialized": true,
+  "kv_mount": "secret",
+  "scope": "my-project",
+  "sealed": false,
+  "server_version": "2.7.1",
+  "token_expire_time": "<time>",
+  "token_policies": [
+    "default",
+    "my-project-read"
+  ],
+  "token_renewable": true,
+  "token_ttl_seconds": <ttl>
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/dev/API_TOKEN"
+  ],
+  "stderr": "",
+  "stdout": "api says: hello, caller with header Authorization: Bearer [hidden:vault://my-project/dev/API_TOKEN]\n"
+}
+--- stderr
+<timestamp> audit cmd="curl" refs=[vault://my-project/dev/API_TOKEN] exit=0 dur=<duration> status=ok
+exit_code=0
+
+Did the API receive the stored token? yes

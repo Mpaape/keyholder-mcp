@@ -4,7 +4,7 @@
 
 At the end you will see the agent run the AWS CLI with a credential that OpenBao creates for that one run and deletes when the command ends, and run `gcloud` with an access token it never sees.
 
-Every command and output below comes from a real run, recorded in `demo/tutorials/cloud/expected/` and checked by `run.sh --check`.
+Every command and output below comes from a real run, recorded in `demo/tutorials/cloud/expected/` and checked by `kh-tutorials check`.
 
 **What is real and what is emulated.** OpenBao and its [AWS secrets plugin](https://github.com/openbao/openbao-plugins/tree/main/secrets/aws) are the real ones. AWS itself is [moto](https://github.com/getmoto/moto), a local emulator of the IAM and STS APIs, so the run needs no AWS account. The Google Cloud plugin needs a real Google project, so the gcloud case keeps a fake token in the KV and shows the file mechanism that `gcp:` credentials use.
 
@@ -13,11 +13,11 @@ Every command and output below comes from a real run, recorded in `demo/tutorial
 ```bash
 pip install "moto[server]"     # plus the aws and gcloud CLIs
 export KH_AWS_PLUGIN=/path/to/openbao-plugin-secrets-aws   # from the plugin's GitHub release
-bash demo/tutorials/cloud/run.sh all
-bash demo/tutorials/cloud/run.sh --check
+cargo run -p kh-tutorials -- run cloud
+cargo run -p kh-tutorials -- check cloud
 ```
 
-Script: [`demo/tutorials/cloud/run.sh`](https://github.com/Mpaape/keyholder-mcp/blob/main/demo/tutorials/cloud/run.sh). The session uses two policies: [`policy-project-read.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/policy-project-read.hcl) and [`policy-cloud.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/policy-cloud.hcl). `KEYHOLDER_DYNAMIC=aws/creds/deploy`.
+Source: [`tools/tutorials/src/tutorials/cloud.rs`](https://github.com/Mpaape/keyholder-mcp/blob/main/tools/tutorials/src/tutorials/cloud.rs). The session uses two policies: [`policy-project-read.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/policy-project-read.hcl) and [`policy-cloud.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/policy-cloud.hcl). `KEYHOLDER_DYNAMIC=aws/creds/deploy`.
 
 ## 1. The human enables the AWS engine
 

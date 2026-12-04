@@ -1,0 +1,56 @@
+# A user and a password; a wrong password is refused by name
+
+$ bao auth enable userpass
+Success! Enabled userpass auth method at: userpass/
+exit_code=0
+
+$ bao write auth/userpass/users/ana password=pw-fake-ana-login token_policies=my-project-read token_ttl=1h
+Success! Data written to: auth/userpass/users/ana
+exit_code=0
+
+$ BAO_USERNAME=ana BAO_PASSWORD=<password> khcall keyholder_status keyholder_list
+### keyholder_status
+{
+  "addr": "http://127.0.0.1:18200",
+  "initialized": true,
+  "kv_mount": "secret",
+  "scope": "my-project",
+  "sealed": false,
+  "server_version": "2.7.1",
+  "token_expire_time": "<time>",
+  "token_policies": [
+    "default",
+    "my-project-read"
+  ],
+  "token_renewable": true,
+  "token_ttl_seconds": <ttl>
+}
+### keyholder_list
+{
+  "entries": [
+    {
+      "ref": "vault://my-project/dev/API_TOKEN",
+      "version": 1
+    }
+  ],
+  "note": "Use {{vault://path/KEY}} in the args, env or files of keyholder_run.",
+  "scope": "my-project"
+}
+exit_code=0
+
+$ BAO_USERNAME=ana BAO_PASSWORD=<a wrong password> khcall keyholder_status
+{
+  "addr": "http://127.0.0.1:18200",
+  "initialized": true,
+  "kv_mount": "secret",
+  "scope": "my-project",
+  "sealed": false,
+  "server_version": "2.7.1",
+  "session_error": "log in (userpass): the vault refused the credentials",
+  "token_policies": null,
+  "token_renewable": false,
+  "token_ttl_seconds": 0
+}
+--- stderr
+<timestamp> session not opened: log in (userpass): the vault refused the credentials
+exit_code=0

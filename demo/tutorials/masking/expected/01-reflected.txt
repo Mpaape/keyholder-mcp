@@ -15,4 +15,4 @@ exit_code=0
 
 Did the API receive the stored token? yes
 
-stderr is masked the same way (covered by internal/runner tests).
+stderr is masked the same way (covered by the runner tests).

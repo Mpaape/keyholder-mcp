@@ -1,0 +1,18 @@
+# An entry that is a JSON object: #field picks one field
+
+$ KEYHOLDER_PROVIDER_PASS='["pass","show","{key}"]' khcall keyholder_run '{"command":"curl","args":["-sS","-u","{{ext://pass/db/main#username}}:{{ext://pass/db/main#password}}","http://127.0.0.1:18080/"]}'
+{
+  "exit_code": 0,
+  "refs_used": [
+    "ext://pass/db/main#username",
+    "ext://pass/db/main#password"
+  ],
+  "stderr": "",
+  "stdout": "api says: hello, caller with header Authorization: Basic YW5hO[hidden:ext://pass/db/main#password]\n"
+}
+--- stderr
+<timestamp> no session with the vault (no token: set BAO_WRAPPING_TOKEN (preferred) or BAO_TOKEN); ext:// references to the providers still work
+<timestamp> audit cmd="curl" refs=[ext://pass/db/main#username ext://pass/db/main#password] exit=0 dur=<duration> status=ok
+exit_code=0
+
+The user name and the password come from the same entry, and both are masked, in base64 too.

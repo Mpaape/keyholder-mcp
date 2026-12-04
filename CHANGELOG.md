@@ -1,6 +1,54 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-04
+
+### Added
+
+- `{{file:VAR}}` in `args` and `env` of `keyholder_run`: the path of the temporary file that `files` created for `VAR`, for tools that take a credential file as an argument (`ssh -i`, `curl --key`, `curl -K`). Unknown names are refused; a file cannot contain `{{file:...}}`. Quickstart tutorial case 4 records it.
+- Themed vault UI: the browser tab is now Keyholder too. The proxy rewrites the page shell's title to `Keyholder` and its favicon to a new `kh/favicon.svg` (a filled mark tuned to read at 16px). Still cosmetic and same-origin. The sidebar, login heading and footer are drawn by OpenBao's Ember app in the browser, out of a proxy's reach, so those words stay OpenBao's.
+- `/kh`: hand a secret to the agent from the chat without the model seeing it. In Claude Code the user types `/kh <value>`; the `UserPromptSubmit` hook `keyholder-mcp stash --hook` hands the value to the project's running Keyholder server and blocks the prompt, so the line never reaches the model. A `/kh` line is always blocked, even when no session could take the value.
+- `kh://` references: the value is kept in the session token's own cubbyhole in OpenBao (`cubbyhole/keyholder/<id>`), private to that token and destroyed with it, for `KEYHOLDER_TEMP_TTL` (default `1h`), at most 50 per session. `keyholder_list` shows it under `temporary`, by name and remaining time; `{{kh://<id>}}` works in `keyholder_run` wherever `{{vault://...}}` does and is masked as `[hidden:kh://<id>]`. Not subject to `KEYHOLDER_SCOPE`; refused by `keyholder-mcp exec`. Audit line: `audit stash ref=kh://<id> ttl=1h`.
+- `keyholder-mcp stash`, without the flag: reads the value in a terminal, without echo, and prints the reference; the value never touches the chat client.
+- Limits of `/kh`: Linux, macOS and WSL only (a Unix socket); the `/kh` line needs Claude Code, other clients use `keyholder-mcp stash`; the chat client and other prompt hooks installed on the machine still receive the typed line.
+- `deploy/policy-project-read.hcl`: the cubbyhole paths, needed only by a token created with `-no-default-policy`.
+- Handing over a secret tutorial (EN and pt-BR), run in CI: the value given and used by reference, its expiry, another session refused, other lines untouched. `khcall` gains `+typed=<line>`, which runs the prompt hook with that line as the chat client does.
+
+- Database tutorial (EN and pt-BR), run in CI against a real PostgreSQL in a container: psql with a stored password, and a database user that OpenBao makes for one run and drops when Keyholder revokes the lease.
+- HashiCorp Vault tutorial (EN and pt-BR), run in CI against the official image of Vault 2.2.2: a stored secret, a value handed over with `/kh`, and a PKI certificate with its lease revoked. Nothing changes in the configuration.
+- Dynamic references take parameters, as in a URL: `{{bao://pki/issue/agent?common_name=svc.example.test&ttl=10m#certificate}}`. With parameters the path is written to, which is how an engine is asked to make a secret (a certificate, a signed SSH key); the fields of one path and parameters come from the same answer. `keyholder_list` suggests the reference for one-time codes, certificates and database credentials. The engines tutorial (EN and pt-BR) runs a TOTP code and a PKI certificate in CI against a real OpenBao.
+- Logging in to the vault: besides a ready token, the session can be opened by AppRole (`BAO_ROLE_ID` with `BAO_SECRET_ID`, or with the secret id wrapped in `BAO_WRAPPING_TOKEN`), by a user and a password (`BAO_USERNAME`, `BAO_PASSWORD`; LDAP on its mount), by a JWT or a Kubernetes service account (`BAO_ROLE` with `BAO_JWT` or `BAO_JWT_FILE`) and by a TLS client certificate (`BAO_AUTH_METHOD=cert`). `BAO_AUTH_MOUNT` names a mount that is not the method's default. The vault logins tutorial (EN and pt-BR) runs AppRole and userpass in CI against a real OpenBao; the other methods are covered by unit tests.
+- Providers: a password manager or another store with a command-line tool as the source of a secret, with or without a vault. `KEYHOLDER_PROVIDER_<NAME>` holds the command that prints one entry, as a JSON list with `{key}`, and the agent writes `{{ext://<name>/<entry>}}`; `#<number>` takes a line of the output and `#<name>` a field of a JSON entry. `keyholder_list` names the providers; `keyholder-mcp exec` accepts `ext://` too. With no vault session, `ext://` references still work. The providers tutorial (EN and pt-BR) runs it in CI against the real `pass`; the configuration page gives the lines for 1Password, Bitwarden, the macOS Keychain, GNOME Keyring and the cloud secret managers.
+- `keyholder_run` hands a password to programs that ask for it instead of taking it as an argument:
+    - `stdin`: text for the command's standard input (`docker login --password-stdin`, `sudo -S`, `su`);
+    - `askpass`: the answer for a program that asks through a helper (ssh with a password or a key's passphrase, `sudo -A`, git). Keyholder is the helper for the length of the run. A list answers by a word of the question, for git over HTTPS (user, then password);
+    - `ssh_keys`: private keys loaded into an ssh-agent started for the run and stopped after it, so ssh, scp, rsync and git over SSH use a key that is never a file. Linux, macOS and WSL;
+    - `prompts`: answers for a program that asks on its terminal and nowhere else. The command runs on a terminal of its own and the answer is typed when the question appears, and only after the program turned echo off. Linux, macOS and WSL.
+- Logins tutorial (EN and pt-BR), run in CI against the real programs in a container: ssh by password and by key (plain and locked by a passphrase), sudo by askpass and by standard input, su, git over SSH, HTTP Basic, and ssh asking on a terminal.
+- Masking also hides a value in base64 (alone or inside a longer text, as in an HTTP Basic header), hexadecimal, URL encoding and as a JSON string, and each line of a value of several lines, such as a private key. The masking tutorial shows base64 masked and a transformation that still escapes.
+
+### Changed
+
+- Rewritten in Rust. Same tools and the same variables. The tutorials that existed kept their recorded outputs byte for byte, except the masking tutorial (base64 is masked now, and its note named a Go package) and the message for a vault certificate that is not trusted, which now reads `cannot reach the vault at <addr>: its certificate is not trusted; set BAO_CACERT to the CA certificate that signed the vault's certificate`. No Go or Python source is left.
+- MCP through `rmcp`, the official Rust SDK. The vault through OpenBao's HTTP API, called directly with `reqwest` over `rustls`.
+- Release binaries: the same six platforms and archive names. The Linux binaries need glibc 2.35 or later (Ubuntu 22.04+, Debian 12+); they are no longer fully static.
+- The vault client reads `BAO_ADDR`, `BAO_TOKEN`, `BAO_WRAPPING_TOKEN`, `BAO_NAMESPACE`, `BAO_CACERT`, `BAO_CAPATH`, `BAO_CLIENT_CERT`, `BAO_CLIENT_KEY`, `BAO_SKIP_VERIFY` and `BAO_CLIENT_TIMEOUT`, each with its `VAULT_` spelling as a fallback. Other variables of the `bao` CLI (for example `BAO_TLS_SERVER_NAME`, `BAO_MAX_RETRIES`) are not read.
+- Durations (`KEYHOLDER_TIMEOUT`, `KEYHOLDER_TEMP_TTL`) are a number with a unit, `ms`, `s`, `m` or `h`, which may be combined: `30s`, `2m`, `1h30m`.
+- CI check names: `test (ubuntu-latest)`, `test (windows-latest)` and `test (macos-latest)` (were `go test (...)`). The job runs `cargo fmt --check`, Clippy with warnings as errors, `cargo test` and `cargo build`.
+- `release.yml` builds each platform on a runner of that system and fails when the version in `Cargo.toml` differs from the release version. The actions the workflows use are pinned to a commit.
+- The attribution guard is a Rust tool, `tools/attribution-guard/`, in place of `scripts/attribution/guard.py`.
+- The documentation site is built by `kh-site` (`tools/site/`), a generator of the project's own, in place of MkDocs in a container: `cargo run -p kh-site -- build`. Same pages and addresses, in English and Brazilian Portuguese, in the black-and-white look of the vault theme. The build fails on a link to a page or a heading that does not exist. The home page's demonstration is drawn from the recorded quickstart run, and the version shown comes from `Cargo.toml`. With this no shell script and no Python is left in the repository.
+- `kh-site` also draws what the project is shown with elsewhere, from the recorded quickstart run: an animated terminal for the README, a card for link previews (SVG and PNG) and a deck of eight slides in English and Brazilian Portuguese, at `deck/`.
+- The executable tutorials are Rust: `kh-tutorials` (`tools/tutorials/`) replaces `demo/tutorials/lib.sh` and every `run.sh`. `cargo run -p kh-tutorials -- test all` runs and checks them; `accept <name>` records a new output. The recorded outputs did not change. The local API the tutorials call and the certificates of the persistent vault tutorial are made by the tool itself, so `python3` (except as the interpreter the masking tutorial allows on purpose) and `openssl` are no longer needed.
+- The git `commit-msg` hook and the Claude Code hook are the attribution guard itself (`attribution-guard commit-msg`, `attribution-guard claude-hook`), in place of two shell scripts. Its patterns moved to `tools/attribution-guard/patterns.txt` and are compiled in; the GitHub side is behind the `github` feature.
+- `unwrap`, `expect` and `panic!` outside tests are denied for every crate of the workspace (`[workspace.lints]`), not only for the library.
+- The AurumCode gate no longer runs the `govet` scanner, which was for Go only. Clippy runs in the `test` job, with warnings as errors, before the gate. The `analysis/hardcoded-secret` exception covered the Go vault client and is gone with that file; the Rust code needs none.
+
+### Fixed
+
+- A value at the 64 KiB cut of the output could come back in part, unmasked: the output is now masked first and cut after.
+- A `/kh` line typed or pasted differently reached the model: `/KH`, `/kh:value`, `/kh=value`, an invisible character before the slash, the value on the next line, or `/kh` at the start of a later line are now held back too, and so is a `/kh` line inside hook input that cannot be parsed.
+- A run that hit `KEYHOLDER_TIMEOUT` stopped the command but left the processes it had started: the command now runs in a process group of its own and the whole group is stopped.
+- Themed vault UI: `nginx.conf` claimed the upstream could be set with `OPENBAO_ADDR` at build time, which it could not. The comment now points to the `upstream` line to edit, matching the README.
 
 ## 0.4.1 - 2026-10-15
 

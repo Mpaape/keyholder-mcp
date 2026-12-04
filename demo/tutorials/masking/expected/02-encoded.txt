@@ -1,0 +1,16 @@
+# The value in base64 is masked too
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"python3","args":["-c","import base64,sys; print(base64.b64encode(sys.argv[1].encode()).decode())","{{vault://my-project/dev/API_TOKEN}}"]}'
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/dev/API_TOKEN"
+  ],
+  "stderr": "",
+  "stdout": "[hidden:vault://my-project/dev/API_TOKEN]=\n"
+}
+--- stderr
+<timestamp> audit cmd="python3" refs=[vault://my-project/dev/API_TOKEN] exit=0 dur=<duration> status=ok
+exit_code=0
+
+The command printed the token in base64 and the agent still reads the label. The same holds for hexadecimal, for URL encoding and for the token inside a longer base64 text, such as an HTTP Basic header.

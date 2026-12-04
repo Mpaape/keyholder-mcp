@@ -1,0 +1,20 @@
+[package]
+name = "attribution-guard"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Keeps AI attribution out of commit messages (git and editor hooks) and out of the repository's GitHub content"
+license = "MIT"
+
+[features]
+# The workflow's side, which talks to the GitHub API. The hooks only read
+# text and build without it.
+github = ["dep:reqwest"]
+
+[dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "blocking"], optional = true }
+serde_json = "1"
+regex = "1"
+
+[lints]
+workspace = true

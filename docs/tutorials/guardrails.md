@@ -4,16 +4,16 @@
 
 At the end you will watch the project scope, the command allow list and the environment filter refuse what they should, even when the vault policy is broad.
 
-Every command and output below comes from a real run, recorded in `demo/tutorials/guardrails/expected/` and checked by `run.sh --check`.
+Every command and output below comes from a real run, recorded in `demo/tutorials/guardrails/expected/` and checked by `kh-tutorials check`.
 
 ## Run it
 
 ```bash
-bash demo/tutorials/guardrails/run.sh all
-bash demo/tutorials/guardrails/run.sh --check
+cargo run -p kh-tutorials -- run guardrails
+cargo run -p kh-tutorials -- check guardrails
 ```
 
-Script: [`demo/tutorials/guardrails/run.sh`](https://github.com/Mpaape/keyholder-mcp/blob/main/demo/tutorials/guardrails/run.sh).
+Source: [`tools/tutorials/src/tutorials/guardrails.rs`](https://github.com/Mpaape/keyholder-mcp/blob/main/tools/tutorials/src/tutorials/guardrails.rs).
 
 ## 1. Only the project scope
 

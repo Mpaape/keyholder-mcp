@@ -12,7 +12,7 @@ O MCP é a interface de descoberta e chamada. Quem protege e injeta os segredos 
 
 - Não protege contra um agente deliberadamente hostil rodando com o seu usuário do sistema.
 - "Não exposto ao modelo" não quer dizer "nenhum processo toca o segredo": o processo executado recebe o valor. Cada modo de execução declara a sua garantia ([Modelo de segurança](security.md#modos-de-execucao)).
-- O mascaramento da saída é uma defesa, não uma garantia matemática: um valor codificado escapa.
+- O mascaramento da saída é uma defesa, não uma garantia matemática: cobre o valor e suas codificações comuns, e um valor transformado de outro jeito escapa.
 - Fora do escopo: gerenciar IAM da AWS ou do GCP, uso em equipe, monetização.
 
 ## 3. Decisão de base
@@ -46,6 +46,7 @@ Alternativa considerada: KeePassXC com [`kdbx`](https://github.com/yarrasys/kdbx
 | R12 | Substituição segura de argumentos, sem concatenar em shell | Feito |
 | R13 | Auditoria sem valores | Feito |
 | R14 | Contribuir com um projeto upstream | Planejado |
+| R15 | Um segredo que o usuário entrega durante a conversa não passa pelo modelo | Feito: `/kh` com um hook de prompt no Claude Code, `keyholder-mcp stash` num terminal para qualquer cliente; Linux, macOS e WSL ([limites](security.md#um-segredo-digitado-no-chat-kh)) |
 
 ## 5. Superfície MCP
 
@@ -54,11 +55,13 @@ Nomes e ações, nunca valores. Nenhuma tool devolve um valor em claro.
 | Tool | Faz | Devolve | Situação |
 | --- | --- | --- | --- |
 | `keyholder_status` | Estado do cofre e da sessão | Selado ou não, TTL restante, políticas | Implementada |
-| `keyholder_list` | Lista as referências no escopo do projeto | Nomes `vault://` e versões | Implementada |
-| `keyholder_run` | Roda um comando permitido, resolvendo `{{vault://...}}` em `args` e `env` na hora da execução | Saída mascarada, código de saída, referências usadas | Implementada |
+| `keyholder_list` | Lista as referências no escopo do projeto e os valores que o usuário entregou com `/kh` | Nomes `vault://` e versões; nomes `kh://` e tempo restante | Implementada |
+| `keyholder_run` | Roda um comando permitido, resolvendo `{{vault://...}}` e `{{kh://...}}` em `args` e `env` na hora da execução | Saída mascarada, código de saída, referências usadas | Implementada |
 | `keyholder_request_access` | Pede acesso temporário ao humano | Pendente, aprovado ou negado; nunca o token | Planejada |
 
 Referência campo a campo: [Configuração](configuration.md#tools).
+
+Um segredo que o usuário entrega não entra pelo MCP. Não há um prompt MCP para isso, de propósito: testado com o Claude Code 2.1, os argumentos de um prompt MCP são enviados ao modelo. O `/kh` é um hook de prompt do cliente de chat, que bloqueia a linha antes de o modelo recebê-la ([configuração](configuration.md#kh-um-segredo-entregue-no-chat)).
 
 ## 6. Modos de execução
 
@@ -95,6 +98,8 @@ Contra o `bao server -dev` 2.7.1, gravada e reconferida pelos [tutoriais](tutori
 
 - Um servidor persistente a partir de [`deploy/server.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/server.hcl): armazenamento Raft, TLS, init, unseal Shamir, token root revogado depois da configuração, Keyholder por TLS com `BAO_CACERT`, selado de novo depois de um reinício sem consumir o token embrulhado, backup por snapshot ([tutorial](tutorials/server.md), no CI).
 
+- Um valor digitado no chat como `/kh <valor>`: o hook de prompt o guardou no cubbyhole do token da sessão e bloqueou a linha; a API recebeu o valor digitado enquanto o agente leu `[hidden:kh://<id>]`; ele expirou depois do TTL; uma segunda sessão não conseguiu listar nem usar; uma linha `/kh` foi bloqueada mesmo sem sessão para recebê-la ([tutorial](tutorials/handover.md), no CI). Testado com o Claude Code 2.1.336: o prompt bloqueado não gastou nenhum turno do modelo, e outros hooks de prompt instalados na máquina receberam a mesma linha.
+
 Ainda não testado: o plugin do GCP e contas AWS reais.
 
 ## 9. Decisões em aberto
@@ -104,8 +109,9 @@ Ainda não testado: o plugin do GCP e contas AWS reais.
 3. Credencial do GCP: chave JSON de service account ou token OAuth dinâmico.
 4. Escrita do agente no cofre: um caminho dedicado, ou nenhuma.
 5. Entrega do token: hoje `BAO_WRAPPING_TOKEN` no ambiente do cliente, sem valor depois de desembrulhado. Pode vir um prompt local ou um socket.
+6. ~~Como o usuário entrega ao agente um segredo que não está no cofre.~~ Decidido: `/kh`, um hook de prompt que bloqueia a linha e guarda o valor no cubbyhole do token da sessão, com o `keyholder-mcp stash` num terminal como o caminho que nunca encosta no cliente de chat. Não um prompt MCP: os argumentos dele são enviados ao modelo.
 
-Decidido: OpenBao como cofre; Go como linguagem; licença MIT; OpenBao dentro do WSL ou de um contêiner no Windows.
+Decidido: OpenBao como cofre; Rust como linguagem (originalmente Go, até a 0.4.1; reescrito em Rust na 0.5.0 para o projeto inteiro ser uma stack só); licença MIT; OpenBao dentro do WSL ou de um contêiner no Windows.
 
 ## 10. Critérios de aceite
 
@@ -126,5 +132,6 @@ Decidido: OpenBao como cofre; Go como linguagem; licença MIT; OpenBao dentro do
 2. ~~**Credenciais dinâmicas:** plugins de AWS e GCP do OpenBao mapeados para variáveis de ambiente~~: feito na v0.2.0. Credenciais AWS `iam_user` são revogadas depois da execução; STS e tokens do GCP expiram sozinhos.
 3. **`keyholder_request_access`:** o agente pede, o humano aprova com TOTP, um novo token embrulhado chega ao servidor.
 4. ~~**Guia de servidor persistente:** armazenamento, TLS e unseal~~: feito na v0.3.0 ([cofre persistente](server.md)).
-5. **Adaptadores de SSH e navegador.**
+5. ~~**SSH**~~: feito na v0.5.0, com os mecanismos do próprio programa em vez de um adaptador: `askpass` para senha ou frase e `ssh_keys` para uma chave num agente da execução ([logins](tutorials/logins.md)). Um adaptador de navegador continua pendente.
+7. ~~**Cofres além do OpenBao**~~: feito na v0.5.0 como [provedores](configuration.md#provedores), para gerenciadores de senhas e outros cofres com ferramenta de linha de comando, e como [métodos de login](configuration.md#login-no-cofre) para o próprio cofre.
 6. ~~**Upstream:** propor "executar com variáveis injetadas"~~: entregue como `keyholder-mcp exec` ([configuração](configuration.md#exec-um-servico-com-os-segredos-no-ambiente)); acesso temporário a um projeto existente continua.

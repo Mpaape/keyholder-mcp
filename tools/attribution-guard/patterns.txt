@@ -1,0 +1,8 @@
+# AI attribution that must never appear in commits, PRs, issues or comments.
+# One regular expression per line, matched case-insensitively against each
+# line of the text. Compiled into tools/attribution-guard, which is the git
+# commit-msg hook, the editor hook and the GitHub workflow.
+^[[:space:]]*co-authored-by:.*(claude|anthropic|openai|chatgpt|copilot|gemini|cursor)
+^[[:space:]]*claude-session:
+generated (with|by) \[?claude
+claude\.ai/code/session_

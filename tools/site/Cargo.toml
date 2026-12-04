@@ -1,0 +1,17 @@
+[package]
+name = "kh-site"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Builds the documentation site from docs/ and the recorded tutorial transcripts, and fails on a broken link"
+license = "MIT"
+
+[dependencies]
+comrak = { version = "1", default-features = false }
+regex = "1"
+unicode-normalization = "0.1"
+# The social card: the same SVG the site shows, as a PNG.
+resvg = { version = "0.50", default-features = false, features = ["text", "system-fonts"] }
+
+[lints]
+workspace = true

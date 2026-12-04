@@ -4,11 +4,12 @@ Thanks for helping. English is the primary language of this repository: code, co
 
 ## Setup
 
+The project is Rust. The toolchain is pinned in `rust-toolchain.toml`, and rustup installs it on the first `cargo` call; a C compiler is needed too. `Cargo.lock` is committed, and `--locked` makes the build use it as committed, checksums included.
+
 ```bash
-go mod verify
-go test ./...
-go vet ./...
-gofmt -l .
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo fmt --all --check
 ```
 
 Requirements, layout and the documentation site: [Development](https://mpaape.github.io/keyholder-mcp/development/).
@@ -31,14 +32,14 @@ Both are protected against deletion and force pushes, and `main` only changes th
 3. If the change alters a tool, a variable, an error message or the access flow:
    - update the docs in `docs/` **and** `docs/pt-BR/`;
    - rerun the affected tutorials and commit `out/` and `expected/` together:
-     `bash demo/tutorials/<name>/run.sh all && cp -r demo/tutorials/<name>/out/. demo/tutorials/<name>/expected/`.
+     `cargo run -p kh-tutorials -- run <name>`, review `out/`, then `cargo run -p kh-tutorials -- accept <name>`.
 4. Add a line to `CHANGELOG.md` under `## Unreleased`.
 5. Open the pull request **into `dev`**. CI runs on Linux, Windows and macOS, and [AurumCode](https://github.com/Mpaape/AurumCode) reviews it against the rules in `.aurumcode/skills/`. The `aurumcode/policy-gate` check must pass.
 
 ## Shipping to main
 
 1. On `dev`, move the `## Unreleased` entries under `## X.Y.Z - date` in `CHANGELOG.md` when the change should be released.
-2. Open a pull request from `dev` to `main`. The required checks: `go test` on the three systems, `tutorials` and `aurumcode/policy-gate`.
+2. Open a pull request from `dev` to `main`. The required checks: `test (ubuntu-latest)`, `test (windows-latest)`, `test (macos-latest)`, `tutorials` and `aurumcode/policy-gate`.
 3. Merge it with **Create a merge commit**, the only method `main` allows, so `dev` can be fast-forwarded afterwards.
 4. Fast-forward `dev` to `main`: `git fetch origin && git push origin origin/main:dev`.
 
@@ -50,6 +51,7 @@ The full list is on [Code review](https://mpaape.github.io/keyholder-mcp/review/
 
 - A secret value never goes back to the agent, to a log, an error or a file.
 - Commands run without a shell, only from the allow list, only with references in scope.
+- A value typed in the chat as `/kh ...` never reaches the model: the hook blocks the line whatever happens next.
 - Examples and tests use fake values and `example.com`, `localhost` or `127.0.0.1` only. Nothing internal goes into this public repository.
 
 ## Security
@@ -71,6 +73,14 @@ Obrigado por ajudar. O inglês é a língua principal do repositório (código, 
 
 Os dois são protegidos contra exclusão e force push, e o `main` só muda por um pull request com os checks aprovados. O admin do repositório pode passar por cima das duas regras. As regras ficam versionadas em [`.github/rulesets/`](.github/rulesets/).
 
+**Preparação.** O projeto é Rust. A toolchain está fixada no `rust-toolchain.toml`, e o rustup a instala na primeira chamada do `cargo`; também é preciso um compilador C. O `Cargo.lock` está no repositório, e `--locked` faz a compilação usá-lo como está, com os checksums.
+
+```bash
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo fmt --all --check
+```
+
 **Uma mudança:**
 
 1. Faça um fork e crie seu branch a partir de `dev` no fork. (O mantenedor trabalha direto no `dev`.)
@@ -82,7 +92,7 @@ Os dois são protegidos contra exclusão e force push, e o `main` só muda por u
 **Levar para o `main`:**
 
 1. No `dev`, mova as entradas de `## Unreleased` para `## X.Y.Z - data` no `CHANGELOG.md` quando a mudança deve virar release.
-2. Abra um pull request de `dev` para `main`. Checks obrigatórios: `go test` nos três sistemas, `tutorials` e `aurumcode/policy-gate`.
+2. Abra um pull request de `dev` para `main`. Checks obrigatórios: `test (ubuntu-latest)`, `test (windows-latest)`, `test (macos-latest)`, `tutorials` e `aurumcode/policy-gate`.
 3. Faça o merge com **Create a merge commit**, o único método que o `main` aceita, para o `dev` poder avançar depois.
 4. Avance o `dev` até o `main`: `git fetch origin && git push origin origin/main:dev`.
 

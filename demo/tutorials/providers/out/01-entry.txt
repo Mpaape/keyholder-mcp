@@ -1,0 +1,40 @@
+# The human's password manager already has the secret; the agent uses the entry by name
+
+$ pass ls
+Password Store
+|-- db
+|   `-- main
+`-- work
+    `-- api
+exit_code=0
+
+One variable in the MCP client's configuration names the command that prints an entry. No vault is running.
+
+$ KEYHOLDER_PROVIDER_PASS='["pass","show","{key}"]' khcall keyholder_list keyholder_run '{"command":"curl","args":["-sS","-H","Authorization: Bearer {{ext://pass/work/api#1}}","http://127.0.0.1:18080/"]}'
+### keyholder_list
+{
+  "entries": [],
+  "note": "Providers are stores outside the vault; their entries are not listed. Use {{ext://provider/entry}} with the entry name the user gives you; add #1 for the first line of the entry or #field for a field of a JSON entry.",
+  "providers": [
+    {
+      "name": "pass",
+      "use": "{{ext://pass/<entry>}}"
+    }
+  ],
+  "scope": ""
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "ext://pass/work/api#1"
+  ],
+  "stderr": "",
+  "stdout": "api says: hello, caller with header Authorization: Bearer [hidden:ext://pass/work/api#1]\n"
+}
+--- stderr
+<timestamp> no session with the vault (no token: set BAO_WRAPPING_TOKEN (preferred) or BAO_TOKEN); ext:// references to the providers still work
+<timestamp> audit cmd="curl" refs=[ext://pass/work/api#1] exit=0 dur=<duration> status=ok
+exit_code=0
+
+Did the API receive the first line of the entry work/api? yes

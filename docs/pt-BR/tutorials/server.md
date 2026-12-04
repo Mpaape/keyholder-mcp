@@ -4,18 +4,18 @@
 
 Ao final você vai ver um servidor OpenBao que guarda os dados em disco e fala TLS. Ele é inicializado uma vez, destrancado com 2 de 3 chaves e configurado sem guardar o token root. O Keyholder o usa por TLS, um reinício o tranca de novo, ele é destrancado e por fim ganha um backup.
 
-Cada comando e cada saída abaixo vêm de uma execução real, gravada em `demo/tutorials/server/expected/` e conferida por `run.sh --check`. As saídas são do programa, em inglês. Os passos, e o motivo de cada um, estão no [guia do cofre persistente](../server.md).
+Cada comando e cada saída abaixo vêm de uma execução real, gravada em `demo/tutorials/server/expected/` e conferida por `kh-tutorials check`. As saídas são do programa, em inglês. Os passos, e o motivo de cada um, estão no [guia do cofre persistente](../server.md).
 
 **O que muda em relação a uma instalação real.** O servidor roda o próprio [`deploy/server.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/server.hcl), com os caminhos levados para um diretório temporário e a porta trocada para 18200. A autoridade certificadora é criada para a execução. As chaves de destrancamento, o token root e a senha do administrador ficam nesse diretório temporário e são apagados com ele.
 
 ## Como rodar
 
 ```bash
-bash demo/tutorials/server/run.sh all       # precisa de bao, openssl, python3, curl e go
-bash demo/tutorials/server/run.sh --check
+cargo run -p kh-tutorials -- run server
+cargo run -p kh-tutorials -- check server
 ```
 
-Script: [`demo/tutorials/server/run.sh`](https://github.com/Mpaape/keyholder-mcp/blob/main/demo/tutorials/server/run.sh). Políticas: [`policy-project-read.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/policy-project-read.hcl) e [`policy-admin.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/policy-admin.hcl).
+Fonte: [`tools/tutorials/src/tutorials/server.rs`](https://github.com/Mpaape/keyholder-mcp/blob/main/tools/tutorials/src/tutorials/server.rs). Políticas: [`policy-project-read.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/policy-project-read.hcl) e [`policy-admin.hcl`](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/policy-admin.hcl).
 
 ## 1. Inicializar uma vez, destrancar com 2 de 3 chaves
 
