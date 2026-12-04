@@ -4,16 +4,16 @@
 
 Ao final você vai guardar um segredo, emitir um token embrulhado e ver um agente listar a credencial e chamar uma API com ela, sem que o valor volte.
 
-Cada comando e cada saída abaixo vêm de uma execução real, gravada em `demo/tutorials/quickstart/expected/` e conferida por `run.sh --check`. As saídas são do programa, em inglês.
+Cada comando e cada saída abaixo vêm de uma execução real, gravada em `demo/tutorials/quickstart/expected/` e conferida por `kh-tutorials check`. As saídas são do programa, em inglês.
 
 ## Como rodar
 
 ```bash
-bash demo/tutorials/quickstart/run.sh all
-bash demo/tutorials/quickstart/run.sh --check
+cargo run -p kh-tutorials -- run quickstart
+cargo run -p kh-tutorials -- check quickstart
 ```
 
-Script: [`demo/tutorials/quickstart/run.sh`](https://github.com/Mpaape/keyholder-mcp/blob/main/demo/tutorials/quickstart/run.sh).
+Fonte: [`tools/tutorials/src/tutorials/quickstart.rs`](https://github.com/Mpaape/keyholder-mcp/blob/main/tools/tutorials/src/tutorials/quickstart.rs).
 
 ## 1. O humano guarda um segredo e uma política
 

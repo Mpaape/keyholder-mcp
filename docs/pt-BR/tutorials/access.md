@@ -4,16 +4,16 @@
 
 Ao final você vai ver que um token embrulhado funciona uma vez, que a sessão termina quando o token expira que o servidor falha de forma previsível sem token e que, quando um token expira, o OpenBao revoga tudo o que ele criou.
 
-Cada comando e cada saída abaixo vêm de uma execução real, gravada em `demo/tutorials/access/expected/` e conferida por `run.sh --check`. As saídas são do programa, em inglês.
+Cada comando e cada saída abaixo vêm de uma execução real, gravada em `demo/tutorials/access/expected/` e conferida por `kh-tutorials check`. As saídas são do programa, em inglês.
 
 ## Como rodar
 
 ```bash
-bash demo/tutorials/access/run.sh all
-bash demo/tutorials/access/run.sh --check
+cargo run -p kh-tutorials -- run access
+cargo run -p kh-tutorials -- check access
 ```
 
-Script: [`demo/tutorials/access/run.sh`](https://github.com/Mpaape/keyholder-mcp/blob/main/demo/tutorials/access/run.sh).
+Fonte: [`tools/tutorials/src/tutorials/access.rs`](https://github.com/Mpaape/keyholder-mcp/blob/main/tools/tutorials/src/tutorials/access.rs).
 
 ## 1. Um token embrulhado abre uma sessão
 

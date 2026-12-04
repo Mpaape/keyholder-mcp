@@ -4,16 +4,16 @@
 
 At the end you will see masking work on a value the API reflects back, and see exactly where it stops working.
 
-Every command and output below comes from a real run, recorded in `demo/tutorials/masking/expected/` and checked by `run.sh --check`.
+Every command and output below comes from a real run, recorded in `demo/tutorials/masking/expected/` and checked by `kh-tutorials check`.
 
 ## Run it
 
 ```bash
-bash demo/tutorials/masking/run.sh all
-bash demo/tutorials/masking/run.sh --check
+cargo run -p kh-tutorials -- run masking
+cargo run -p kh-tutorials -- check masking
 ```
 
-Script: [`demo/tutorials/masking/run.sh`](https://github.com/Mpaape/keyholder-mcp/blob/main/demo/tutorials/masking/run.sh).
+Source: [`tools/tutorials/src/tutorials/masking.rs`](https://github.com/Mpaape/keyholder-mcp/blob/main/tools/tutorials/src/tutorials/masking.rs).
 
 ## 1. A reflected value is masked
 

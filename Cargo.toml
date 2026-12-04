@@ -10,7 +10,17 @@ readme = "README.md"
 default-run = "keyholder-mcp"
 
 [workspace]
-members = ["tools/attribution-guard"]
+members = ["tools/attribution-guard", "tools/tutorials"]
+
+# No panic on a request path: these are errors outside tests (clippy.toml
+# allows them there), and an exception has to say why it holds for every
+# input.
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
 
 [dependencies]
 # The official MCP SDK; stdio only, no HTTP transport, no macros.
@@ -40,3 +50,6 @@ path = "tests/fixtures/kh_helper.rs"
 [profile.release]
 strip = true
 lto = "thin"
+
+[lints]
+workspace = true

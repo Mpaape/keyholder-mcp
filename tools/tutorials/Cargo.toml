@@ -1,0 +1,19 @@
+[package]
+name = "kh-tutorials"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Runs the executable tutorials against a real OpenBao and compares each transcript with the recorded one"
+license = "MIT"
+
+[dependencies]
+regex = "1"
+serde_json = "1"
+tempfile = "3"
+# The persistent-vault tutorial needs a certificate authority of its own.
+rcgen = "0.14"
+base64 = "0.23"
+getrandom = "0.3"
+
+[lints]
+workspace = true

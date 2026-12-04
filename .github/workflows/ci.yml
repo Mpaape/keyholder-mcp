@@ -44,13 +44,13 @@ jobs:
         run: cargo fmt --all --check
       # --locked: the build uses Cargo.lock as committed, checksums included.
       - name: cargo clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       # Failures become job annotations, visible on the PR without the log.
       - name: cargo test
         shell: bash
         run: |
           set -o pipefail
-          if cargo test --workspace --locked 2>&1 | tee test.log; then exit 0; fi
+          if cargo test --workspace --all-features --locked 2>&1 | tee test.log; then exit 0; fi
           grep -E "^(test .* FAILED|error(\[E[0-9]+\])?:|thread '.*' .*panicked)" test.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
           exit 1
       - name: cargo build
@@ -106,12 +106,7 @@ jobs:
       - name: Run tutorials and compare with expected/
         run: |
           bao version
-          for t in quickstart access guardrails masking handover cloud server; do
-            echo "::group::$t"
-            bash "demo/tutorials/$t/run.sh" all
-            bash "demo/tutorials/$t/run.sh" --check
-            echo "::endgroup::"
-          done
+          cargo run --locked -p kh-tutorials -- test all
 
   # Fails closed without a provider: without LLM_API_KEY/LLM_BASE_URL (fork or
   # Dependabot PR, or a deleted secret) the gate cannot run; this job posts the

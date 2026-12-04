@@ -1,6 +1,6 @@
 # Tutoriais
 
-Todo tutorial é **executável**. Os comandos estão em `demo/tutorials/<tutorial>/run.sh`, cada caso grava a saída real da última execução em `out/`, e `run.sh --check` compara `out/` com `expected/`. As saídas destas páginas são incluídas direto de `expected/` na hora do build do site, então não ficam desatualizadas. O CI roda todos os tutoriais e a conferência a cada mudança.
+Todo tutorial é **executável**. Cada um é um módulo Rust em `tools/tutorials/src/tutorials/`, executado pelo `kh-tutorials`: cada caso grava a saída real da última execução em `demo/tutorials/<tutorial>/out/`, e `kh-tutorials check` compara `out/` com `expected/`. As saídas destas páginas são incluídas direto de `expected/` na hora do build do site, então não ficam desatualizadas. O CI roda todos os tutoriais e a conferência a cada mudança.
 
 Valores que mudam entre execuções aparecem pela forma: `<timestamp>`, `<duration>`, `<ttl>`, `<time>`, `<id>`, `<seconds>`, e `<wrapped token>` para o token, que nunca é impresso.
 
@@ -16,12 +16,14 @@ Valores que mudam entre execuções aparecem pela forma: `<timestamp>`, `<durati
 
 ## Como rodar
 
-Precisa de `bash`, `cargo` (ou binários já compilados em `KH_BIN_DIR`), `bao` (CLI do OpenBao), `curl` e `python3` (o servidor HTTP local de eco dos tutoriais e os comandos de uma linha com JSON); o tutorial de nuvem também precisa de `aws`, `gcloud`, [moto](https://github.com/getmoto/moto) e do plugin de AWS do OpenBao (veja a página dele), e o do cofre persistente precisa de `openssl`. Nada toca um cofre real: cada execução sobe o próprio OpenBao em `127.0.0.1:18200` (um servidor de desenvolvimento em memória ou, no cofre persistente, um servidor com os dados num diretório temporário), com segredos falsos, e o derruba ao final.
+Precisa de `cargo`, `bao` (CLI do OpenBao) e `curl`. O tutorial de mascaramento também precisa de `python3`, o interpretador que ele libera de propósito para mostrar o limite, e o de nuvem precisa de `aws`, `gcloud`, [moto](https://github.com/getmoto/moto) e do plugin de AWS do OpenBao (veja a página dele). A API local que os tutoriais chamam e os certificados do tutorial do cofre persistente são feitos pelo próprio `kh-tutorials`. Nada toca um cofre real: cada execução sobe o próprio OpenBao em `127.0.0.1:18200` (um servidor de desenvolvimento em memória ou, no cofre persistente, um servidor com os dados num diretório temporário), com segredos falsos, e o derruba ao final.
 
 ```bash
-bash demo/tutorials/quickstart/run.sh all       # todos os casos; grava out/
-bash demo/tutorials/quickstart/run.sh --check   # compara out/ com expected/
-bash demo/tutorials/quickstart/run.sh 03-run    # um caso só
+cargo run -p kh-tutorials -- list                      # os tutoriais
+cargo run -p kh-tutorials -- run quickstart            # todos os casos; grava out/
+cargo run -p kh-tutorials -- check quickstart          # compara out/ com expected/
+cargo run -p kh-tutorials -- run quickstart 03-run     # um caso só
+cargo run -p kh-tutorials -- test all                  # roda e confere todos os tutoriais
 ```
 
 `KH_BIN_DIR=<dir>` usa `keyholder-mcp` e `khcall` já compilados em vez de compilar.

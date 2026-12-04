@@ -7,7 +7,7 @@
 | Rust, pelo [rustup](https://rustup.rs) | 1.100.1, fixada no `rust-toolchain.toml` | Compilar e testar. O rustup instala a toolchain fixada na primeira chamada do `cargo` |
 | Um compilador C | qualquer | A biblioteca de TLS (`aws-lc`) é compilada a partir do código-fonte |
 | OpenBao (`bao`) | 2.7.x testado | Tutoriais e testes manuais |
-| `bash`, `curl`, `python3` | qualquer | Tutoriais (o `python3` é o servidor HTTP local de eco dos tutoriais e os comandos de uma linha com JSON); `openssl` para o tutorial do cofre persistente |
+| `curl` | qualquer | O comando que o agente roda nos tutoriais (`python3` também, só no tutorial de mascaramento) |
 | Docker | qualquer | Gerar o site de documentação |
 
 ## Primeira compilação
@@ -34,10 +34,11 @@ cargo build --release --locked --bins     # target/release/keyholder-mcp e targe
 | `src/bin/khcall.rs` | O cliente MCP de depuração |
 | `src/*.rs` | Os módulos: `server`, `runner`, `bao`, `refs`, `mask`, `exec`, `stash`, `inbox`, `config`, `clock`, `error` ([Arquitetura](architecture.md#modulos)) |
 | `tests/fixtures/kh_helper.rs` | O exemplo `kh-helper`, o processo filho dos testes do runner e do `exec` |
-| `tools/attribution-guard/` | O guard de atribuição do mantenedor, um segundo crate do workspace |
+| `tools/attribution-guard/` | O guard de atribuição do mantenedor: os hooks do git e do editor e o workflow do GitHub |
+| `tools/tutorials/` | `kh-tutorials`: os tutoriais executáveis e o que os roda |
 | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | O crate, as dependências travadas e a toolchain fixada |
 | `deploy/` | Políticas de exemplo do OpenBao, a configuração do servidor e a interface do cofre com tema |
-| `demo/tutorials/` | Tutoriais executáveis: `run.sh`, `out/`, `expected/` |
+| `demo/tutorials/` | As transcrições dos tutoriais: `out/` (a última execução) e `expected/` (gravada) |
 | `docs/` | Este site (inglês), `docs/pt-BR/` (português) |
 | `.aurumcode/` | Regras de revisão de código ([Revisão de código](review.md)) |
 | `.github/workflows/` | CI, revisão de código, site de documentação |
@@ -50,19 +51,17 @@ cargo test --workspace --locked
 
 Os testes do runner e do `exec` iniciam o exemplo `kh-helper` (`tests/fixtures/kh_helper.rs`) como processo filho, um programa do próprio projeto que o `cargo test` compila, então rodam igual no Windows, Linux e macOS, sem shell. `KH_TEST_HELPER` escolhe o que ele faz. Os testes do cofre conversam com um OpenBao falso dentro do processo de teste (`src/bao/tests.rs`), sem rede externa.
 
-O crate proíbe `unwrap`, `expect` e `panic!` fora dos testes, e o Clippy reprova quando aparecem: sem panic no caminho de uma requisição.
+Todo crate do workspace proíbe `unwrap`, `expect` e `panic!` fora dos testes (`[workspace.lints]` no `Cargo.toml`), e o Clippy reprova quando aparecem: sem panic no caminho de uma requisição.
 
 ## Tutoriais
 
 ```bash
-for t in quickstart access guardrails masking handover; do
-  bash demo/tutorials/$t/run.sh all && bash demo/tutorials/$t/run.sh --check
-done
+cargo run -p kh-tutorials -- test all          # ou um nome, por exemplo: test quickstart
 ```
 
-Eles precisam de `bash`, `cargo` (ou binários já compilados em `KH_BIN_DIR`), `bao`, `curl` e `python3`. Os tutoriais de nuvem e do cofre persistente precisam de mais; veja [Tutoriais](tutorials/index.md#como-rodar).
+Eles precisam de `bao` e `curl` no `PATH`; `KH_BIN_DIR=<dir>` usa `keyholder-mcp` e `khcall` já compilados em vez de compilar. Os tutoriais de mascaramento e de nuvem precisam de mais; veja [Tutoriais](tutorials/index.md#como-rodar).
 
-Quando uma mudança altera uma saída de propósito, rode o tutorial, revise `out/`, copie para `expected/` e faça commit dos dois. O CI falha quando `out/` e `expected/` divergem.
+Quando uma mudança altera uma saída de propósito, rode o tutorial, revise `out/`, grave com `cargo run -p kh-tutorials -- accept <nome>` e faça commit dos dois. O CI falha quando `out/` e `expected/` divergem.
 
 ## Site de documentação
 

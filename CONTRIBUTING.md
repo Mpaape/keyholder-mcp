@@ -32,7 +32,7 @@ Both are protected against deletion and force pushes, and `main` only changes th
 3. If the change alters a tool, a variable, an error message or the access flow:
    - update the docs in `docs/` **and** `docs/pt-BR/`;
    - rerun the affected tutorials and commit `out/` and `expected/` together:
-     `bash demo/tutorials/<name>/run.sh all && cp -r demo/tutorials/<name>/out/. demo/tutorials/<name>/expected/`.
+     `cargo run -p kh-tutorials -- run <name>`, review `out/`, then `cargo run -p kh-tutorials -- accept <name>`.
 4. Add a line to `CHANGELOG.md` under `## Unreleased`.
 5. Open the pull request **into `dev`**. CI runs on Linux, Windows and macOS, and [AurumCode](https://github.com/Mpaape/AurumCode) reviews it against the rules in `.aurumcode/skills/`. The `aurumcode/policy-gate` check must pass.
 

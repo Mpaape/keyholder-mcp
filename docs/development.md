@@ -7,7 +7,7 @@
 | Rust, through [rustup](https://rustup.rs) | 1.100.1, pinned in `rust-toolchain.toml` | Build and test. rustup installs the pinned toolchain on the first `cargo` call |
 | A C compiler | any | The TLS library (`aws-lc`) is compiled from source |
 | OpenBao (`bao`) | 2.7.x tested | Tutorials and manual tests |
-| `bash`, `curl`, `python3` | any | Tutorials (`python3` is the tutorials' local echo HTTP server and their JSON one-liners); `openssl` for the persistent vault tutorial |
+| `curl` | any | The command the agent runs in the tutorials (`python3` too, for the masking tutorial only) |
 | Docker | any | Building the documentation site |
 
 ## First build
@@ -34,10 +34,11 @@ cargo build --release --locked --bins     # target/release/keyholder-mcp and tar
 | `src/bin/khcall.rs` | The debugging MCP client |
 | `src/*.rs` | The modules: `server`, `runner`, `bao`, `refs`, `mask`, `exec`, `stash`, `inbox`, `config`, `clock`, `error` ([Architecture](architecture.md#modules)) |
 | `tests/fixtures/kh_helper.rs` | The `kh-helper` example, the child process of the runner and `exec` tests |
-| `tools/attribution-guard/` | The maintainer's attribution guard, a second crate of the workspace |
+| `tools/attribution-guard/` | The maintainer's attribution guard: the git and editor hooks and the GitHub workflow |
+| `tools/tutorials/` | `kh-tutorials`: the executable tutorials and what runs them |
 | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | The crate, its locked dependencies and the pinned toolchain |
 | `deploy/` | Example OpenBao policies, the server configuration and the themed vault UI |
-| `demo/tutorials/` | Executable tutorials: `run.sh`, `out/`, `expected/` |
+| `demo/tutorials/` | The tutorials' transcripts: `out/` (the last run) and `expected/` (recorded) |
 | `docs/` | This site (English), `docs/pt-BR/` (Portuguese) |
 | `.aurumcode/` | Code review rules ([Code review](review.md)) |
 | `.github/workflows/` | CI, code review, documentation site |
@@ -50,19 +51,17 @@ cargo test --workspace --locked
 
 The runner and `exec` tests start the `kh-helper` example (`tests/fixtures/kh_helper.rs`) as their child process, a program of the project's own that `cargo test` builds, so they run the same on Windows, Linux and macOS, without a shell. `KH_TEST_HELPER` picks what it does. The vault tests talk to a fake OpenBao inside the test process (`src/bao/tests.rs`), with no external network.
 
-The crate denies `unwrap`, `expect` and `panic!` outside tests, and Clippy fails on them: no panic on a request path.
+Every crate of the workspace denies `unwrap`, `expect` and `panic!` outside tests (`[workspace.lints]` in `Cargo.toml`), and Clippy fails on them: no panic on a request path.
 
 ## Tutorials
 
 ```bash
-for t in quickstart access guardrails masking handover; do
-  bash demo/tutorials/$t/run.sh all && bash demo/tutorials/$t/run.sh --check
-done
+cargo run -p kh-tutorials -- test all          # or one name, for example: test quickstart
 ```
 
-They need `bash`, `cargo` (or prebuilt binaries in `KH_BIN_DIR`), `bao`, `curl` and `python3`. The cloud and persistent vault tutorials need more; see [Tutorials](tutorials/index.md#running-them).
+They need `bao` and `curl` on `PATH`; `KH_BIN_DIR=<dir>` uses prebuilt `keyholder-mcp` and `khcall` instead of building them. The masking and cloud tutorials need more; see [Tutorials](tutorials/index.md#running-them).
 
-When a change alters an output on purpose, run the tutorial, review `out/`, copy it to `expected/` and commit both. CI fails when `out/` and `expected/` disagree.
+When a change alters an output on purpose, run the tutorial, review `out/`, record it with `cargo run -p kh-tutorials -- accept <name>` and commit both. CI fails when `out/` and `expected/` disagree.
 
 ## Documentation site
 

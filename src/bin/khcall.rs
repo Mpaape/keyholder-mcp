@@ -178,7 +178,9 @@ async fn typed(server: &str, line: &str) -> Result<Option<String>, String> {
         .stdout(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| format!("start the prompt hook: {e}"))?;
-    let mut stdin = hook.stdin.take().expect("stdin is piped");
+    let Some(mut stdin) = hook.stdin.take() else {
+        return Err("prompt hook: started without its input pipe".into());
+    };
     stdin
         .write_all(input.to_string().as_bytes())
         .await

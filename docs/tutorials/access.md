@@ -4,16 +4,16 @@
 
 At the end you will see that a wrapped token works once, that a session ends when its token expires, that the server fails predictably without a token, and that when a token expires, OpenBao revokes everything it created.
 
-Every command and output below comes from a real run, recorded in `demo/tutorials/access/expected/` and checked by `run.sh --check`.
+Every command and output below comes from a real run, recorded in `demo/tutorials/access/expected/` and checked by `kh-tutorials check`.
 
 ## Run it
 
 ```bash
-bash demo/tutorials/access/run.sh all
-bash demo/tutorials/access/run.sh --check
+cargo run -p kh-tutorials -- run access
+cargo run -p kh-tutorials -- check access
 ```
 
-Script: [`demo/tutorials/access/run.sh`](https://github.com/Mpaape/keyholder-mcp/blob/main/demo/tutorials/access/run.sh).
+Source: [`tools/tutorials/src/tutorials/access.rs`](https://github.com/Mpaape/keyholder-mcp/blob/main/tools/tutorials/src/tutorials/access.rs).
 
 ## 1. A wrapped token opens one session
 

@@ -4,18 +4,18 @@
 
 At the end you will see a value typed in the chat as `/kh <value>` reach an API without reaching the model: the prompt hook keeps it in the session's own corner of the vault, the agent uses it by a `kh://` reference, and it expires, stays private to its session and never slips through.
 
-Every command and output below comes from a real run, recorded in `demo/tutorials/handover/expected/` and checked by `run.sh --check`.
+Every command and output below comes from a real run, recorded in `demo/tutorials/handover/expected/` and checked by `kh-tutorials check`.
 
 **Who plays the chat client.** `khcall '+typed=<line>'` is the user typing a line in the chat: it runs the prompt hook (`keyholder-mcp stash --hook`) with that line, exactly as Claude Code does, and prints what the user's screen would show. `kh://LAST` in a later argument stands for the reference that line was kept as, which is new on every run. The typed value is fake, like every value in the tutorials.
 
 ## Run it
 
 ```bash
-bash demo/tutorials/handover/run.sh all
-bash demo/tutorials/handover/run.sh --check
+cargo run -p kh-tutorials -- run handover
+cargo run -p kh-tutorials -- check handover
 ```
 
-Script: [`demo/tutorials/handover/run.sh`](https://github.com/Mpaape/keyholder-mcp/blob/main/demo/tutorials/handover/run.sh). It needs Linux, macOS or WSL, as `/kh` does.
+Source: [`tools/tutorials/src/tutorials/handover.rs`](https://github.com/Mpaape/keyholder-mcp/blob/main/tools/tutorials/src/tutorials/handover.rs). It needs Linux, macOS or WSL, as `/kh` does.
 
 ## 1. The user gives a value, the agent uses it by reference
 
