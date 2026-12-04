@@ -43,7 +43,10 @@ Example: command=curl, args=[\"-H\", \"Authorization: Bearer {{vault://my-projec
 Cloud CLIs: credentials=[\"aws:aws/creds/deploy\"] sets AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN from one fresh credential, revoked after the run; credentials=[\"gcp:gcp/roleset/viewer/token\"] gives gcloud an access token. \
 files={\"KEY\": \"{{vault://...}}\"} writes the value to a temporary file, and {{file:KEY}} in args or env is that file's path, for tools that take a credential file as an argument (ssh -i, curl --key, curl -K). \
 {{kh://id}} is a value the user handed over with /kh; it works wherever {{vault://...}} does. \
-The output comes back with the values masked. Masking only catches the exact value: do not encode or print secrets on purpose.";
+A password a program asks for: stdin=\"{{vault://...}}\\n\" for one that reads it from standard input (docker login --password-stdin, sudo -S); \
+askpass=\"{{vault://...}}\" for one that asks through a helper (ssh with a password, sudo -A, git over HTTPS); \
+ssh_keys=[\"{{vault://...}}\"] loads a private key into an ssh-agent for this run only, for ssh, scp and git over SSH. \
+The output comes back with the values masked, as they are and in base64, hexadecimal and URL encoding. Other transformations are not caught: do not transform or print secrets on purpose.";
 
 /// The runner knows a session only by this trait; here it gets the vault's.
 impl Session for bao::Run {
@@ -134,6 +137,7 @@ impl Keyholder {
                 max_output: 0,
                 base_env: None,
                 search_path: None,
+                helper_program: None,
             }
         });
         Self {
@@ -279,6 +283,23 @@ fn run_schema() -> serde_json::Map<String, Value> {
             "env": map("extra variables for the process; values may contain placeholders, including {{file:VAR}}"),
             "files": map("variables that receive the path of a temporary file holding the value; values may contain placeholders; the file is deleted after the run; {{file:VAR}} in args or env is that same path"),
             "credentials": strings("cloud credentials set the way each CLI expects: aws:<path> (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN) or gcp:<path> (gcloud access token file), for example aws:aws/creds/deploy"),
+            "stdin": { "type": "string", "description": "text for the command's standard input; may contain placeholders; end it with \\n when the program reads a line, as docker login --password-stdin and sudo -S do" },
+            "askpass": {
+                "description": "the answer for a program that asks for a password through a helper instead of taking it as an argument: ssh (password or key passphrase), sudo -A, git over HTTPS. A string answers every question; a list answers by a word of the question, for example [{\"prompt\":\"Username\",\"answer\":\"ci-bot\"},{\"prompt\":\"Password\",\"answer\":\"{{vault://my-project/git/TOKEN}}\"}]",
+                "oneOf": [
+                    { "type": "string" },
+                    { "type": "array", "items": {
+                        "type": "object",
+                        "required": ["answer"],
+                        "additionalProperties": false,
+                        "properties": {
+                            "prompt": { "type": "string", "description": "a word of the question, in any letter case; empty or absent answers every question" },
+                            "answer": { "type": "string", "description": "the answer; may contain placeholders" }
+                        }
+                    } }
+                ]
+            },
+            "ssh_keys": strings("private keys, as placeholders, loaded into an ssh-agent that exists only for this run; ssh, scp, rsync and git over SSH then use them without the key ever being a file. A passphrase, if the key has one, goes in askpass. Linux, macOS and WSL"),
         }
     }))
 }
@@ -383,7 +404,16 @@ mod tests {
     fn run_schema_requires_only_the_command() {
         let schema = run_schema();
         assert_eq!(schema["required"], json!(["command"]));
-        for field in ["command", "args", "env", "files", "credentials"] {
+        for field in [
+            "command",
+            "args",
+            "env",
+            "files",
+            "credentials",
+            "stdin",
+            "askpass",
+            "ssh_keys",
+        ] {
             assert!(schema["properties"].get(field).is_some(), "{field}");
         }
     }

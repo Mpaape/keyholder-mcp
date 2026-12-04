@@ -25,6 +25,7 @@ mod tutorials {
     pub mod cloud;
     pub mod guardrails;
     pub mod handover;
+    pub mod logins;
     pub mod masking;
     pub mod quickstart;
     pub mod server;
@@ -33,7 +34,7 @@ mod tutorials {
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use harness::{Ctx, Result, Tutorial};
+use harness::{Ctx, ENV_IN_CONTAINER, Result, Tutorial};
 
 const TUTORIALS: &[&Tutorial] = &[
     &tutorials::quickstart::TUTORIAL,
@@ -41,6 +42,7 @@ const TUTORIALS: &[&Tutorial] = &[
     &tutorials::guardrails::TUTORIAL,
     &tutorials::masking::TUTORIAL,
     &tutorials::handover::TUTORIAL,
+    &tutorials::logins::TUTORIAL,
     &tutorials::cloud::TUTORIAL,
     &tutorials::server::TUTORIAL,
 ];
@@ -178,12 +180,18 @@ fn run(tutorial: &Tutorial, root: &Path, only: Option<&str>) -> Result<()> {
         .into());
     }
     let bin_dir = binaries(root)?;
+    let inside = std::env::var_os(ENV_IN_CONTAINER).is_some();
+    if let (Some(dockerfile), false) = (tutorial.image, inside) {
+        require(&["docker", "bao", "keyholder-mcp", "khcall"], &bin_dir)?;
+        return in_container(tutorial, root, only, dockerfile, &bin_dir, cases.len());
+    }
     let mut needed = vec!["bao", "keyholder-mcp", "khcall"];
     needed.extend(tutorial.needs);
     require(&needed, &bin_dir)?;
 
-    let out = root.join("demo/tutorials").join(tutorial.name).join("out");
-    if only.is_none() && out.is_dir() {
+    let out = harness::out_dir(root, tutorial);
+    // Inside a container the directory is a mount, given empty.
+    if only.is_none() && out.is_dir() && !inside {
         std::fs::remove_dir_all(&out)?;
     }
     let mut ctx = Ctx::new(root, tutorial, &bin_dir)?;
@@ -199,6 +207,148 @@ fn run(tutorial: &Tutorial, root: &Path, only: Option<&str>) -> Result<()> {
         (case.run)(&mut ctx).map_err(|e| format!("{} {}: {e}", tutorial.name, case.id))?;
     }
     println!("RESULT: out/ written ({} cases)", cases.len());
+    Ok(())
+}
+
+/// A container that is removed when the run ends, however it ends.
+struct Container(String);
+
+impl Drop for Container {
+    fn drop(&mut self) {
+        let _ = Command::new("docker")
+            .args(["rm", "--force", &self.0])
+            .output();
+    }
+}
+
+/// The full path of a program on `PATH`.
+fn find(program: &str) -> Result<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|dir| dir.join(program))
+        .find(|path| path.is_file())
+        .ok_or_else(|| format!("not found on PATH: {program}").into())
+}
+
+/// Runs `docker` and fails with what it printed when it fails.
+fn docker(args: &[&str], stdin: Option<&str>) -> Result<String> {
+    use std::io::Write as _;
+    let mut child = Command::new("docker")
+        .args(args)
+        .stdin(if stdin.is_some() {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::null()
+        })
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("docker: {e}"))?;
+    if let (Some(text), Some(mut input)) = (stdin, child.stdin.take()) {
+        input.write_all(text.as_bytes())?;
+    }
+    let done = child.wait_with_output()?;
+    if !done.status.success() {
+        return Err(format!(
+            "docker {}: {}",
+            args.first().copied().unwrap_or_default(),
+            String::from_utf8_lossy(&done.stderr).trim()
+        )
+        .into());
+    }
+    Ok(String::from_utf8_lossy(&done.stdout).trim().to_owned())
+}
+
+/// Runs a tutorial inside a container of its own image: builds the image
+/// from the tutorial's Dockerfile, starts it, runs this same program in it
+/// as the unprivileged `agent` user, and brings the case files back.
+fn in_container(
+    tutorial: &Tutorial,
+    root: &Path,
+    only: Option<&str>,
+    dockerfile: &str,
+    bin_dir: &Path,
+    cases: usize,
+) -> Result<()> {
+    let image = format!("kh-tutorial-{}", tutorial.name);
+    // The Dockerfile comes from standard input: nothing else is sent.
+    docker(
+        &["build", "--quiet", "--tag", &image, "-"],
+        Some(dockerfile),
+    )?;
+
+    let out = tempfile::Builder::new()
+        .prefix("kh-tutorial-out-")
+        .tempdir()?;
+    #[cfg(unix)]
+    {
+        // The container's user is another one: it must be able to write here.
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(out.path(), std::fs::Permissions::from_mode(0o777))?;
+    }
+    let name = format!("{image}-{}", std::process::id());
+    let mount = |from: &Path, to: &str, mode: &str| format!("{}:{to}{mode}", from.display());
+    let this = std::env::current_exe()?;
+    docker(
+        &[
+            "run",
+            "--detach",
+            "--rm",
+            "--name",
+            &name,
+            "--volume",
+            &mount(root, "/repo", ":ro"),
+            "--volume",
+            &mount(bin_dir, "/kh/bin", ":ro"),
+            "--volume",
+            &mount(&find("bao")?, "/kh/bao/bao", ":ro"),
+            "--volume",
+            &mount(&this, "/kh/kh-tutorials", ":ro"),
+            "--volume",
+            &mount(out.path(), "/out", ""),
+            &image,
+        ],
+        None,
+    )?;
+    let container = Container(name);
+
+    let mut inner = vec![
+        "exec",
+        "--user",
+        "agent",
+        "--workdir",
+        "/repo",
+        "--env",
+        "KH_IN_CONTAINER=1",
+        "--env",
+        "KH_BIN_DIR=/kh/bin",
+        "--env",
+        "KH_OUT_DIR=/out",
+        "--env",
+        "PATH=/kh/bao:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        &container.0,
+        "/kh/kh-tutorials",
+        "run",
+        tutorial.name,
+    ];
+    inner.extend(only);
+    let ran = Command::new("docker")
+        .args(&inner)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .map_err(|e| format!("docker exec: {e}"))?;
+    if !ran.success() {
+        return Err(format!("{} failed inside its container", tutorial.name).into());
+    }
+
+    let target = root.join("demo/tutorials").join(tutorial.name).join("out");
+    if only.is_none() && target.is_dir() {
+        std::fs::remove_dir_all(&target)?;
+    }
+    std::fs::create_dir_all(&target)?;
+    for entry in std::fs::read_dir(out.path())?.flatten() {
+        std::fs::copy(entry.path(), target.join(entry.file_name()))?;
+    }
+    println!("RESULT: out/ written ({cases} cases, in a container)");
     Ok(())
 }
 

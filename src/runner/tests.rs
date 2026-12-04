@@ -89,6 +89,10 @@ fn runner(mode: &str, values: &[(&str, &str)], extra_env: &[(&str, &str)]) -> (R
         max_output: 0,
         base_env: Some(base_env),
         search_path: Some(path),
+        // The test child answers as the askpass helper too.
+        helper_program: Some(
+            helper_dir().join(format!("kh-helper{}", std::env::consts::EXE_SUFFIX)),
+        ),
     };
     (r, probe)
 }
@@ -461,4 +465,220 @@ fn unknown_request_fields_are_refused() {
             .is_err()
     );
     assert!(serde_json::from_value::<Request>(serde_json::json!({"args": []})).is_err());
+}
+
+#[tokio::test]
+async fn stdin_reaches_the_command_and_comes_back_masked() {
+    let (r, _) = runner("stdin", STORED, &[]);
+    let out = r
+        .run(&request(serde_json::json!({
+            "command": "kh-helper",
+            "stdin": "user\n{{vault://proj/dev/TOKEN}}\n",
+        })))
+        .await
+        .unwrap();
+    assert_eq!(out.stdout, "stdin=user\n[hidden:vault://proj/dev/TOKEN]\n");
+    assert_eq!(out.refs_used, ["vault://proj/dev/TOKEN"]);
+}
+
+#[tokio::test]
+async fn a_command_that_ignores_its_stdin_still_runs() {
+    let (r, _) = runner("echo", STORED, &[]);
+    let out = r
+        .run(&request(serde_json::json!({
+            "command": "kh-helper",
+            "args": ["hello"],
+            "stdin": "{{vault://proj/dev/TOKEN}}".repeat(10_000),
+        })))
+        .await
+        .unwrap();
+    assert_eq!(out.stdout, "hello\n");
+}
+
+#[tokio::test]
+async fn askpass_answers_each_question_and_the_answer_is_masked() {
+    let (r, _) = runner("ask", STORED, &[]);
+    let out = r
+        .run(&request(serde_json::json!({
+            "command": "kh-helper",
+            "args": ["Username for 'https://git.example.test': ", "Password for 'https://git.example.test': ", "PIN: "],
+            "askpass": [
+                { "prompt": "username", "answer": "ci-bot" },
+                { "prompt": "Password", "answer": "{{vault://proj/dev/TOKEN}}" },
+            ],
+        })))
+        .await
+        .unwrap();
+    assert_eq!(
+        out.stdout,
+        "answer=ci-bot ok=true\nanswer=[hidden:vault://proj/dev/TOKEN] ok=true\nanswer= ok=false\n"
+    );
+    assert!(
+        !out.stderr.contains("tok-SUPER-secret"),
+        "the helper's complaint about the unanswered question has no value: {}",
+        out.stderr
+    );
+}
+
+#[tokio::test]
+async fn one_askpass_answer_serves_every_question() {
+    let (r, _) = runner("ask", STORED, &[]);
+    let out = r
+        .run(&request(serde_json::json!({
+            "command": "kh-helper",
+            "args": ["[sudo] password for ana: ", "ana@host's password: "],
+            "askpass": "{{kh://abc23456}}",
+        })))
+        .await
+        .unwrap();
+    assert_eq!(
+        out.stdout,
+        "answer=[hidden:kh://abc23456] ok=true\nanswer=[hidden:kh://abc23456] ok=true\n"
+    );
+}
+
+#[tokio::test]
+async fn a_reference_in_an_askpass_prompt_is_refused() {
+    let (r, probe) = runner("ask", STORED, &[]);
+    let failure = r
+        .run(&request(serde_json::json!({
+            "command": "kh-helper",
+            "askpass": [{ "prompt": "{{vault://proj/dev/TOKEN}}", "answer": "x" }],
+        })))
+        .await
+        .unwrap_err();
+    assert!(failure.error.to_string().contains("not in \"prompt\""));
+    assert_eq!(probe.finished.load(Ordering::SeqCst), 1);
+}
+
+/// The limit cuts the output after masking: a value that straddles the cut
+/// must not leave its beginning behind.
+#[tokio::test]
+async fn a_value_at_the_cut_is_not_shown_in_part() {
+    for filler in [80usize, 90, 95, 99, 100, 105] {
+        let (mut r, _) = runner("tail", STORED, &[]);
+        r.max_output = 100;
+        let out = r
+            .run(&request(serde_json::json!({
+                "command": "kh-helper",
+                "args": [filler.to_string(), "{{vault://proj/dev/TOKEN}}"],
+            })))
+            .await
+            .unwrap();
+        assert!(out.stdout.len() <= 100, "{filler}: {}", out.stdout.len());
+        let rest = out.stdout.trim_start_matches('x');
+        assert!(
+            rest.is_empty() || "[hidden:vault://proj/dev/TOKEN]".starts_with(rest),
+            "{filler}: after the filler comes the label or part of it, never the value: {rest:?}"
+        );
+        assert_eq!(
+            out.truncated,
+            filler + "[hidden:vault://proj/dev/TOKEN]".len() > 100,
+            "{filler}"
+        );
+    }
+}
+
+/// A timeout ends what the command started, not only the command.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_timeout_ends_the_commands_own_children() {
+    let (mut r, _) = runner("family", STORED, &[]);
+    r.timeout = Duration::from_millis(500);
+    let out = r
+        .run(&request(serde_json::json!({ "command": "kh-helper" })))
+        .await
+        .unwrap();
+    assert!(out.timed_out);
+    let pid: i32 = out
+        .stdout
+        .trim()
+        .strip_prefix("child=")
+        .and_then(|pid| pid.parse().ok())
+        .expect("the helper says its child's id");
+    assert!(pid > 0);
+    // Signal 0 only asks whether the process is there.
+    let gone = (0..100).any(|_| {
+        // SAFETY: kill with signal 0 sends nothing.
+        let alive = unsafe { libc::kill(pid, 0) } == 0;
+        if alive {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        !alive
+    });
+    assert!(gone, "the child of the timed-out command is still running");
+}
+
+/// A private key from the vault reaches the real ssh tools through an agent
+/// of the run, with its passphrase answered by the run's askpass.
+#[cfg(unix)]
+#[tokio::test]
+async fn ssh_keys_live_in_an_agent_for_the_run() {
+    let tools = ["ssh-keygen", "ssh-agent", "ssh-add"];
+    let system_path = std::env::var_os("PATH").unwrap_or_default();
+    if tools
+        .iter()
+        .any(|tool| look_path(tool, &system_path).is_none())
+    {
+        eprintln!("skipped: needs ssh-keygen, ssh-agent and ssh-add");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let keygen = |name: &str, passphrase: &str| {
+        let path = dir.path().join(name);
+        let made = std::process::Command::new("ssh-keygen")
+            .args(["-q", "-t", "ed25519", "-C", name, "-N", passphrase, "-f"])
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        std::fs::read_to_string(path).unwrap()
+    };
+    let plain = keygen("kh-plain-key", "");
+    let locked = keygen("kh-locked-key", "pp-fake-passphrase");
+    let values = [
+        ("vault://proj/ssh/PLAIN", plain.as_str()),
+        ("vault://proj/ssh/LOCKED", locked.as_str()),
+        ("vault://proj/ssh/PASSPHRASE", "pp-fake-passphrase"),
+    ];
+    let (mut r, _) = runner("echo", &values, &[]);
+    r.allow.insert("ssh-add".to_owned());
+
+    let out = r
+        .run(&request(serde_json::json!({
+            "command": "ssh-add",
+            "args": ["-l"],
+            "ssh_keys": ["{{vault://proj/ssh/PLAIN}}", "{{vault://proj/ssh/LOCKED}}"],
+            "askpass": "{{vault://proj/ssh/PASSPHRASE}}",
+        })))
+        .await
+        .unwrap();
+    assert_eq!(out.exit_code, 0, "{} {}", out.stdout, out.stderr);
+    assert!(out.stdout.contains("kh-plain-key"), "{}", out.stdout);
+    assert!(out.stdout.contains("kh-locked-key"), "{}", out.stdout);
+
+    // Without the passphrase the locked key is refused, by name of the
+    // entry and never with a value.
+    let failure = r
+        .run(&request(serde_json::json!({
+            "command": "ssh-add",
+            "args": ["-l"],
+            "ssh_keys": ["{{vault://proj/ssh/LOCKED}}"],
+        })))
+        .await
+        .unwrap_err();
+    let message = failure.error.to_string();
+    assert!(
+        message.starts_with("ssh_keys[0]: ssh-add refused the key"),
+        "{message}"
+    );
+
+    // Outside a run that asks for it there is no agent.
+    let out = r
+        .run(&request(
+            serde_json::json!({ "command": "ssh-add", "args": ["-l"] }),
+        ))
+        .await
+        .unwrap();
+    assert_ne!(out.exit_code, 0);
 }

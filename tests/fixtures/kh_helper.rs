@@ -6,6 +6,10 @@ use std::env;
 use std::process::exit;
 
 fn main() {
+    // Installed under the askpass helper's name, it is that helper.
+    if keyholder_mcp::askpass::invoked_as_helper() {
+        exit(keyholder_mcp::askpass::run());
+    }
     let args: Vec<String> = env::args().skip(1).collect();
     match env::var("KH_EXEC_HELPER").as_deref() {
         Ok("exit3") => exit(3),
@@ -44,6 +48,51 @@ fn main() {
                 "same={}",
                 env::var("CONF_PATH").as_deref() == Ok(args[0].as_str())
             );
+        }
+        // Prints what it reads from standard input.
+        Ok("stdin") => {
+            let mut input = String::new();
+            let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
+            print!("stdin={input}");
+        }
+        // Asks each argument as a question, the way ssh asks for a password:
+        // through the program named by SSH_ASKPASS.
+        Ok("ask") => {
+            let helper = env::var("SSH_ASKPASS").unwrap_or_default();
+            for question in &args {
+                match std::process::Command::new(&helper).arg(question).output() {
+                    Ok(out) => println!(
+                        "answer={} ok={}",
+                        String::from_utf8_lossy(&out.stdout).trim_end(),
+                        out.status.success()
+                    ),
+                    Err(e) => println!("no helper: {e}"),
+                }
+            }
+        }
+        // Prints as many filler bytes as the first argument says, then the
+        // second argument.
+        Ok("tail") => {
+            let filler: usize = args.first().and_then(|n| n.parse().ok()).unwrap_or(0);
+            print!(
+                "{}{}",
+                "x".repeat(filler),
+                args.get(1).map_or("", String::as_str)
+            );
+        }
+        // Starts a process of its own that would outlive it, says its id,
+        // and outlives any reasonable timeout itself.
+        Ok("family") => {
+            let child = env::current_exe()
+                .and_then(|exe| {
+                    std::process::Command::new(exe)
+                        .env("KH_TEST_HELPER", "hang")
+                        .stdout(std::process::Stdio::null())
+                        .spawn()
+                })
+                .map(|child| child.id());
+            println!("child={}", child.unwrap_or(0));
+            std::thread::sleep(std::time::Duration::from_secs(60));
         }
         Ok("fail") => exit(3),
         Ok("big") => print!("{}", "x".repeat(1000)),

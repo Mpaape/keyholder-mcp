@@ -17,6 +17,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
+use crate::askpass::{self, Answer};
 use crate::error::{Error, Kind, Result};
 use crate::mask::Masker;
 use crate::refs::{self, Ref, RefKind};
@@ -59,6 +60,9 @@ pub struct Runner {
     pub base_env: Option<Vec<(String, String)>>,
     /// Where commands are looked up. `None` uses this process's `PATH`.
     pub search_path: Option<OsString>,
+    /// The program installed as the askpass helper of a run. `None` uses
+    /// this executable, which answers when started under the helper's name.
+    pub helper_program: Option<PathBuf>,
 }
 
 /// What the agent asks for. Secrets only enter as placeholders.
@@ -74,6 +78,25 @@ pub struct Request {
     pub files: BTreeMap<String, String>,
     #[serde(default)]
     pub credentials: Vec<String>,
+    /// Text for the command's standard input.
+    #[serde(default)]
+    pub stdin: Option<String>,
+    /// Answers for a program that asks for a password through an askpass
+    /// helper: ssh, sudo -A, git.
+    #[serde(default)]
+    pub askpass: Option<Askpass>,
+    /// Private keys for an ssh-agent that lives only as long as the run.
+    #[serde(default)]
+    pub ssh_keys: Vec<String>,
+}
+
+/// The `askpass` field: one answer for every question, or a list of answers
+/// each chosen by a word of the question.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum Askpass {
+    One(String),
+    Many(Vec<Answer>),
 }
 
 /// What goes back to the agent. It never contains resolved values.
@@ -180,6 +203,9 @@ impl Resolution<'_> {
 struct Prepared {
     args: Vec<String>,
     env: Vec<(String, String)>,
+    stdin: Option<Vec<u8>>,
+    /// Stopped when dropped, before its socket goes with the directory.
+    _agent: Option<agent::Agent>,
     /// Holds the temporary files; removed when dropped.
     _dir: Option<tempfile::TempDir>,
 }
@@ -255,20 +281,27 @@ impl Runner {
         } else {
             self.timeout
         };
-        let ran = execute(&program, &prepared, timeout, limit).await;
+        // The output is masked first and cut after: what is read goes a
+        // little past the limit, so a value that starts before the cut is
+        // still whole when the masker looks at it.
+        let ran = execute(&program, &prepared, timeout, limit + res.masker.longest()).await;
         let notes = res.finish().await;
         drop(prepared); // the temporary files hold resolved values
 
         match ran {
-            Ok(done) => Ok(Output {
-                exit_code: done.exit_code,
-                stdout: res.masker.mask(&done.stdout),
-                stderr: res.masker.mask(&done.stderr),
-                refs_used: res.used,
-                truncated: done.truncated,
-                timed_out: done.timed_out,
-                notes,
-            }),
+            Ok(done) => {
+                let (stdout, cut_out) = cut(res.masker.mask(&done.stdout), limit);
+                let (stderr, cut_err) = cut(res.masker.mask(&done.stderr), limit);
+                Ok(Output {
+                    exit_code: done.exit_code,
+                    stdout,
+                    stderr,
+                    refs_used: res.used,
+                    truncated: done.truncated || cut_out || cut_err,
+                    timed_out: done.timed_out,
+                    notes,
+                })
+            }
             // A system message, masked to be safe.
             Err(e) => Err(Failure {
                 error: Error::other(res.masker.mask(&format!("start {cmd:?}: {e}"))),
@@ -287,14 +320,21 @@ impl Runner {
             drop,
         } = expand_credentials(req)?;
 
+        // One private directory per run, for everything that has to be a
+        // file while the command runs.
+        let dir = if files.is_empty() && req.askpass.is_none() && req.ssh_keys.is_empty() {
+            None
+        } else {
+            Some(
+                tempfile::Builder::new()
+                    .prefix("keyholder-")
+                    .tempdir()
+                    .map_err(|e| Error::other(format!("temporary directory: {e}")))?,
+            )
+        };
         // Temporary files come first: {{file:VAR}} in args and env needs their paths.
-        let mut dir = None;
         let mut file_paths = BTreeMap::new();
-        if !files.is_empty() {
-            let tmp = tempfile::Builder::new()
-                .prefix("keyholder-")
-                .tempdir()
-                .map_err(|e| Error::other(format!("temporary directory: {e}")))?;
+        if let Some(tmp) = &dir {
             for (i, (name, template)) in files.iter().enumerate() {
                 check_name(name)?;
                 if FILE_PLACEHOLDER_RE.is_match(template) {
@@ -308,7 +348,6 @@ impl Runner {
                     .map_err(|e| Error::other(format!("write temporary file for {name}: {e}")))?;
                 file_paths.insert(name.clone(), path.to_string_lossy().into_owned());
             }
-            dir = Some(tmp);
         }
 
         let mut args = Vec::with_capacity(req.args.len());
@@ -331,12 +370,82 @@ impl Runner {
             env.push((name.clone(), expand_file_paths(&value, &file_paths)?));
         }
         env.extend(file_paths);
+
+        let stdin = match &req.stdin {
+            Some(template) => Some(res.expand(template).await?.into_bytes()),
+            None => None,
+        };
+        if let (Some(asked), Some(tmp)) = (&req.askpass, &dir) {
+            let answers = self.answers(asked, res).await?;
+            let program = match &self.helper_program {
+                Some(program) => program.clone(),
+                None => std::env::current_exe()
+                    .map_err(|e| Error::other(format!("askpass: find this program: {e}")))?,
+            };
+            env.extend(askpass::install(tmp.path(), &answers, &program)?);
+        }
+        let mut agent = None;
+        if let (false, Some(tmp)) = (req.ssh_keys.is_empty(), &dir) {
+            let mut keys = Vec::with_capacity(req.ssh_keys.len());
+            for template in &req.ssh_keys {
+                keys.push(res.expand(template).await?);
+            }
+            let search = self
+                .search_path
+                .clone()
+                .or_else(|| std::env::var_os("PATH"))
+                .unwrap_or_default();
+            let started = agent::Agent::start(tmp.path(), &keys, &search, &env).await?;
+            env.push(("SSH_AUTH_SOCK".to_owned(), started.socket()));
+            agent = Some(started);
+        }
         Ok(Prepared {
             args,
             env,
+            stdin,
+            _agent: agent,
             _dir: dir,
         })
     }
+
+    /// The askpass answers with their references resolved. A reference is a
+    /// value, so it goes in the answer, never in the word that picks it.
+    async fn answers(&self, asked: &Askpass, res: &mut Resolution<'_>) -> Result<Vec<Answer>> {
+        let list = match asked {
+            Askpass::One(answer) => vec![Answer {
+                prompt: String::new(),
+                answer: answer.clone(),
+            }],
+            Askpass::Many(list) => list.clone(),
+        };
+        let mut answers = Vec::with_capacity(list.len());
+        for entry in list {
+            if refs::has_placeholder(&entry.prompt) {
+                return Err(Error::other(
+                    "askpass: a reference goes in \"answer\", not in \"prompt\"",
+                ));
+            }
+            answers.push(Answer {
+                prompt: entry.prompt,
+                answer: res.expand(&entry.answer).await?,
+            });
+        }
+        Ok(answers)
+    }
+}
+
+/// The text cut to `limit` bytes, on a character boundary, and whether
+/// anything was left out.
+fn cut(mut text: String, limit: usize) -> (String, bool) {
+    if text.len() <= limit {
+        return (text, false);
+    }
+    let mut end = limit;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    (text, true)
 }
 
 fn check_name(name: &str) -> Result<()> {
@@ -347,7 +456,7 @@ fn check_name(name: &str) -> Result<()> {
 }
 
 /// Writes a file only its owner can read.
-fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
@@ -375,20 +484,37 @@ async fn execute(
     timeout: Duration,
     limit: usize,
 ) -> std::io::Result<Done> {
-    let mut child = tokio::process::Command::new(program)
+    let mut command = tokio::process::Command::new(program);
+    command
         .args(&p.args)
         .env_clear()
         .envs(p.env.iter().map(|(k, v)| (k, v)))
-        .stdin(Stdio::null())
+        .stdin(if p.stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()?;
+        .kill_on_drop(true);
+    // A group of its own, so a timeout ends what the command started too.
+    #[cfg(unix)]
+    command.process_group(0);
+    let mut child = command.spawn()?;
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         return Err(std::io::Error::other(
             "the command started without its output pipes",
         ));
     };
+    if let (Some(input), Some(mut stdin)) = (p.stdin.clone(), child.stdin.take()) {
+        // Written while the output is read, so neither side waits for the
+        // other; the pipe closes when everything is written. A command that
+        // does not read its input just closes it.
+        tokio::spawn(async move {
+            use tokio::io::AsyncWriteExt;
+            let _ = stdin.write_all(&input).await;
+        });
+    }
     let out = Capture::start(stdout, limit);
     let err = Capture::start(stderr, limit);
 
@@ -398,6 +524,7 @@ async fn execute(
         Err(_) => {
             timed_out = true;
             // Best effort: the process may have exited in the meantime.
+            kill_group(&child);
             let _ = child.start_kill();
             child.wait().await?
         }
@@ -413,6 +540,20 @@ async fn execute(
         timed_out,
     })
 }
+
+/// Ends every process of the command's group.
+#[cfg(unix)]
+fn kill_group(child: &tokio::process::Child) {
+    if let Some(pid) = child.id().and_then(|pid| libc::pid_t::try_from(pid).ok()) {
+        // SAFETY: killpg only sends a signal; the group is the one this
+        // command was started as the leader of, and it has not been waited
+        // for yet, so the id still names it.
+        unsafe { libc::killpg(pid, libc::SIGKILL) };
+    }
+}
+
+#[cfg(not(unix))]
+fn kill_group(_child: &tokio::process::Child) {}
 
 /// Reads a stream in the background, keeping up to `max` bytes and
 /// discarding the rest.
@@ -636,6 +777,8 @@ fn is_executable(path: &Path) -> bool {
         path.extension().is_some()
     }
 }
+
+mod agent;
 
 #[cfg(test)]
 mod tests;

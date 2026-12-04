@@ -37,7 +37,7 @@ Os dois modelos se combinam: um servidor de administração para uma sessão de 
 A garantia é sobre a conversa com o modelo, e tem bordas:
 
 - O comando que o Keyholder roda recebe o valor, como em qualquer uso real de credencial.
-- O mascaramento casa o valor exato. Um comando que o codifique (base64, por exemplo) escapa; o [tutorial de mascaramento](tutorials/masking.md) mostra isso, e a lista de comandos permitidos é como você evita.
+- O mascaramento cobre o valor e suas codificações comuns (base64, hexadecimal, URL). Um comando que o transforme de outro jeito escapa; o [tutorial de mascaramento](tutorials/masking.md) mostra isso, e a lista de comandos permitidos é como você evita.
 - Um agente hostil rodando com o seu usuário do sistema contorna qualquer servidor MCP.
 
 O [modelo de segurança](security.md) lista todos os limites.

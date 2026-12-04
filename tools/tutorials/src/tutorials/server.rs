@@ -16,6 +16,7 @@ pub const TUTORIAL: Tutorial = Tutorial {
         ("KEYHOLDER_ALLOW", "curl"),
     ],
     // The dev server is not used here: each case drives the real server.
+    image: None,
     dev_vault: false,
     prepare: None,
     setup,

@@ -83,6 +83,7 @@ nav:
     - Guardrails: tutorials/guardrails.md
     - Masking and its limit: tutorials/masking.md
     - Handing over a secret: tutorials/handover.md
+    - Logins: tutorials/logins.md
     - Cloud credentials: tutorials/cloud.md
     - Persistent vault: tutorials/server.md
   - Reference:
@@ -108,6 +109,7 @@ nav:
       - Proteções: pt-BR/tutorials/guardrails.md
       - Mascaramento e seu limite: pt-BR/tutorials/masking.md
       - Entregar um segredo no chat: pt-BR/tutorials/handover.md
+      - Logins: pt-BR/tutorials/logins.md
       - Credenciais de nuvem: pt-BR/tutorials/cloud.md
       - Cofre persistente: pt-BR/tutorials/server.md
     - Configuração: pt-BR/configuration.md

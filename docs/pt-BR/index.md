@@ -99,7 +99,7 @@ Pelo README de cada projeto em 2026-10-14. Eles administram o cofre pelo agente;
 **Não protege**
 
 - O comando executado recebe o valor: ele precisa dele.
-- Um valor codificado escapa: um interpretador liberado contorna o mascaramento, como mostra [o tutorial de mascaramento](tutorials/masking.md).
+- Nem toda transformação é pega: base64, hexadecimal e codificação de URL são mascarados, mas um interpretador liberado ainda contorna o mascaramento, como mostra [o tutorial de mascaramento](tutorials/masking.md).
 - Uma linha `/kh` continua visível para o próprio cliente de chat e para outros hooks de prompt instalados na máquina.
 - Um agente hostil rodando com o seu usuário do sistema.
 

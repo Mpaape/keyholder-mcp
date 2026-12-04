@@ -1,0 +1,32 @@
+# HTTP Basic: the API reflects the header, and the base64 of the password is masked too
+
+$ bao kv put -mount=secret my-project/api PASSWORD=pw-fake-api-password
+======= Secret Path =======
+secret/data/my-project/api
+
+======= Metadata =======
+Key                Value
+---                -----
+created_time       <time>
+custom_metadata    <nil>
+deletion_time      n/a
+destroyed          false
+version            1
+exit_code=0
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"curl","args":["-sS","-u","ci-bot:{{vault://my-project/api/PASSWORD}}","http://127.0.0.1:18080/"]}'
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/api/PASSWORD"
+  ],
+  "stderr": "",
+  "stdout": "api says: hello, caller with header Authorization: Basic Y2ktYm90O[hidden:vault://my-project/api/PASSWORD]\n"
+}
+--- stderr
+<timestamp> audit cmd="curl" refs=[vault://my-project/api/PASSWORD] exit=0 dur=<duration> status=ok
+exit_code=0
+
+Did the API receive the user and the stored password? yes
+
+curl sends the pair as base64. The agent reads back the label where the password's part of the base64 was; what stays in front of it is the user name.

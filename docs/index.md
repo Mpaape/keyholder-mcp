@@ -99,7 +99,7 @@ From each project's README on 2026-10-14. They manage the vault for the agent; K
 **Does not**
 
 - Hide the value from the command it runs: that command needs it.
-- Catch an encoded value: an allowed interpreter can escape the mask, as [the masking tutorial](tutorials/masking.md) shows.
+- Catch every transformation of a value: base64, hexadecimal and URL encoding are masked, but an allowed interpreter can still escape the mask, as [the masking tutorial](tutorials/masking.md) shows.
 - Hide a `/kh` line from the chat client itself, or from other prompt hooks installed on the machine.
 - Stop a hostile agent running as your own OS user.
 

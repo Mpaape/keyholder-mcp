@@ -13,6 +13,13 @@
 - `deploy/policy-project-read.hcl`: the cubbyhole paths, needed only by a token created with `-no-default-policy`.
 - Handing over a secret tutorial (EN and pt-BR), run in CI: the value given and used by reference, its expiry, another session refused, other lines untouched. `khcall` gains `+typed=<line>`, which runs the prompt hook with that line as the chat client does.
 
+- `keyholder_run` hands a password to programs that ask for it instead of taking it as an argument:
+    - `stdin`: text for the command's standard input (`docker login --password-stdin`, `sudo -S`, `su`);
+    - `askpass`: the answer for a program that asks through a helper (ssh with a password or a key's passphrase, `sudo -A`, git). Keyholder is the helper for the length of the run. A list answers by a word of the question, for git over HTTPS (user, then password);
+    - `ssh_keys`: private keys loaded into an ssh-agent started for the run and stopped after it, so ssh, scp, rsync and git over SSH use a key that is never a file. Linux, macOS and WSL.
+- Logins tutorial (EN and pt-BR), run in CI against the real programs in a container: ssh by password and by key (plain and locked by a passphrase), sudo by askpass and by standard input, su, git over SSH, HTTP Basic.
+- Masking also hides a value in base64 (alone or inside a longer text, as in an HTTP Basic header), hexadecimal, URL encoding and as a JSON string, and each line of a value of several lines, such as a private key. The masking tutorial shows base64 masked and a transformation that still escapes.
+
 ### Changed
 
 - Rewritten in Rust. Same tools, same variables, same outputs: the tutorials' recorded outputs are byte for byte the same, except a note in the masking tutorial that named a Go package and the message for a vault certificate that is not trusted, which now reads `cannot reach the vault at <addr>: its certificate is not trusted; set BAO_CACERT to the CA certificate that signed the vault's certificate`. No Go or Python source is left.
@@ -30,6 +37,9 @@
 
 ### Fixed
 
+- A value at the 64 KiB cut of the output could come back in part, unmasked: the output is now masked first and cut after.
+- A `/kh` line typed or pasted differently reached the model: `/KH`, `/kh:value`, `/kh=value`, an invisible character before the slash, the value on the next line, or `/kh` at the start of a later line are now held back too, and so is a `/kh` line inside hook input that cannot be parsed.
+- A run that hit `KEYHOLDER_TIMEOUT` stopped the command but left the processes it had started: the command now runs in a process group of its own and the whole group is stopped.
 - Themed vault UI: `nginx.conf` claimed the upstream could be set with `OPENBAO_ADDR` at build time, which it could not. The comment now points to the `upstream` line to edit, matching the README.
 
 ## 0.4.1 - 2026-10-15

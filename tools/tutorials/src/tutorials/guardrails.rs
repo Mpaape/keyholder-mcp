@@ -14,6 +14,7 @@ pub const TUTORIAL: Tutorial = Tutorial {
         ("KEYHOLDER_SCOPE", "my-project"),
         ("KEYHOLDER_ALLOW", "curl,printenv"),
     ],
+    image: None,
     dev_vault: true,
     prepare: None,
     setup,

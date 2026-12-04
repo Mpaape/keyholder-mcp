@@ -30,7 +30,7 @@ The other OpenBao and Vault MCP servers we found expose a tool that reads a secr
 These are not bugs; they are the edge of what this design can do.
 
 - **The executed command receives the value.** Any real use of a credential does. The guarantee is about the conversation with the model, not the process that uses the secret.
-- **Masking matches the exact value only.** An allowed interpreter can encode it and escape; the [masking tutorial](tutorials/masking.md) demonstrates it. Keep shells and interpreters out of `KEYHOLDER_ALLOW`.
+- **Masking covers the forms it knows.** The value as it is, and in base64, hexadecimal, URL encoding and as a JSON string. An allowed interpreter can transform it some other way and escape; the [masking tutorial](tutorials/masking.md) demonstrates it. Keep shells and interpreters out of `KEYHOLDER_ALLOW`.
 - **A hostile agent with your OS user can bypass the boundary.** It could read the server's memory or start processes outside MCP. Keyholder does not run as a separate user.
 - **KV secrets have no lease.** A static secret is valid until you rotate it; only the session token expires. Use [dynamic credentials](configuration.md#dynamic-credentials) where the cloud allows it.
 - **Not every dynamic credential can be revoked.** AWS STS credentials and GCP access tokens only expire (at least 15 minutes for STS, up to an hour for GCP tokens). Prefer AWS `iam_user` roles when the key must die with the command.
@@ -53,7 +53,7 @@ Its limits, verified by testing against Claude Code 2.1.336:
 1. **Linux, macOS and WSL only.** The hook and the server talk over a Unix socket. On native Windows the hook still blocks the line and says so; use WSL.
 2. **Claude Code only, for the `/kh` line.** It needs a prompt hook that can block. With other clients, use `keyholder-mcp stash` in a terminal.
 3. **The line is typed into the chat client.** The model does not get it, but the client itself and **other prompt hooks installed on the machine receive the same line**. A memory or logging tool with its own `UserPromptSubmit` hook will record the value and may replay it to the model later. Claude Code's documentation also says a blocked prompt can remain in local files such as prompt history. If such tools are installed, use `keyholder-mcp stash` in a terminal instead.
-4. **The same limits as every reference.** The executed command receives the value, and masking matches the exact value only.
+4. **The same limits as every reference.** The executed command receives the value, and masking covers the value and its common encodings, not every transformation.
 
 `keyholder-mcp stash`, run in a terminal in the project directory, is the safest way: it reads the value without echo and the value never touches the chat client.
 

@@ -12,7 +12,7 @@ MCP is the discovery and invocation interface. What protects and injects the sec
 
 - It does not protect against a deliberately hostile agent running as your OS user.
 - "Not exposed to the model" does not mean "no process ever touches the secret": the executed process receives the value. Each execution mode states its guarantee ([Security model](security.md#execution-modes)).
-- Output masking is a defense, not a mathematical guarantee: an encoded value escapes.
+- Output masking is a defense, not a mathematical guarantee: it covers the value and its common encodings, and a value transformed some other way escapes.
 - Out of scope: managing AWS or GCP IAM, team use, monetization.
 
 ## 3. Base decision

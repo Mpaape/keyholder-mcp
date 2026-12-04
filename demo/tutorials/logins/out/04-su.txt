@@ -1,0 +1,14 @@
+# su reads the password from standard input
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"su","args":["deploy","-c","whoami"],"stdin":"{{vault://my-project/ssh/PASSWORD}}\n"}'
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/ssh/PASSWORD"
+  ],
+  "stderr": "Password: ",
+  "stdout": "deploy\n"
+}
+--- stderr
+<timestamp> audit cmd="su" refs=[vault://my-project/ssh/PASSWORD] exit=0 dur=<duration> status=ok
+exit_code=0

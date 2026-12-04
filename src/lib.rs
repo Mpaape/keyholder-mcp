@@ -7,10 +7,12 @@
 //!   execution time and masked in the output
 //! - [`mask`]: hides known values in text
 //! - [`server`]: the MCP tools
+//! - [`askpass`]: answers ssh, sudo and git when they ask for a password
 //! - [`exec`]: launches a service with secrets in its environment
 //! - [`stash`] and [`inbox`]: a value typed in the chat (`/kh`) reaches the
 //!   session without passing through the model
 
+pub mod askpass;
 pub mod bao;
 pub mod clock;
 pub mod config;

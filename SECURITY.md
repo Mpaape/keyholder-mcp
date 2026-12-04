@@ -11,7 +11,7 @@ The project is a proof of concept. Fixes go to `main`; there are no maintained r
 ## Known limits (not vulnerabilities)
 
 - The executed command receives the secret value, as any real use of a credential does.
-- Masking only matches the exact value; a command that encodes the secret exposes it. That is why shells and interpreters (`sh`, `bash`, `python`, `env`) must never be in `KEYHOLDER_ALLOW`.
+- Masking covers the value and its common encodings (base64, hexadecimal, URL); a command that transforms the secret some other way exposes it. That is why shells and interpreters (`sh`, `bash`, `python`, `env`) must never be in `KEYHOLDER_ALLOW`.
 - A `/kh` line is typed into the chat client. The model does not receive it, but the client itself and other prompt hooks installed on the machine do, and a blocked prompt can remain in the client's local files. `keyholder-mcp stash` in a terminal keeps the value out of the chat client. `/kh` works on Linux, macOS and WSL only.
 - There is no protection against a hostile agent running as the same OS user.
 
@@ -23,4 +23,4 @@ Details: [Security model](https://mpaape.github.io/keyholder-mcp/security/).
 
 Se você encontrou uma forma de um agente ver um valor de segredo, o token do cofre, o token embrulhado ou um valor digitado como `/kh ...`, ou rodar algo fora da lista de comandos ou do escopo do projeto, **não abra uma issue pública**. Reporte pelo [aviso privado de vulnerabilidade do GitHub](https://github.com/Mpaape/keyholder-mcp/security/advisories/new), com os passos para reproduzir e segredos falsos.
 
-Limites conhecidos, que não são vulnerabilidades: o comando executado recebe o valor; o mascaramento só casa o valor exato; uma linha `/kh` é digitada no cliente de chat, então o modelo não a recebe, mas o próprio cliente e outros hooks de prompt instalados na máquina sim, e um prompt bloqueado pode ficar em arquivos locais do cliente (o `keyholder-mcp stash` num terminal deixa o valor fora do cliente de chat; o `/kh` só funciona em Linux, macOS e WSL); não há proteção contra um agente hostil com o mesmo usuário do sistema. Detalhes no [Modelo de segurança](https://mpaape.github.io/keyholder-mcp/pt-BR/security/).
+Limites conhecidos, que não são vulnerabilidades: o comando executado recebe o valor; o mascaramento cobre o valor e suas codificações comuns, não toda transformação; uma linha `/kh` é digitada no cliente de chat, então o modelo não a recebe, mas o próprio cliente e outros hooks de prompt instalados na máquina sim, e um prompt bloqueado pode ficar em arquivos locais do cliente (o `keyholder-mcp stash` num terminal deixa o valor fora do cliente de chat; o `/kh` só funciona em Linux, macOS e WSL); não há proteção contra um agente hostil com o mesmo usuário do sistema. Detalhes no [Modelo de segurança](https://mpaape.github.io/keyholder-mcp/pt-BR/security/).

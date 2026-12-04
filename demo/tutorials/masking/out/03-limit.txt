@@ -1,0 +1,16 @@
+# LIMIT: an allowed interpreter can transform the value in a way no mask knows
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"python3","args":["-c","import sys; print(sys.argv[1][::-1])","{{vault://my-project/dev/API_TOKEN}}"]}'
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/dev/API_TOKEN"
+  ],
+  "stderr": "",
+  "stdout": "terces-laer-a-ton-ekaf-kot\n"
+}
+--- stderr
+<timestamp> audit cmd="python3" refs=[vault://my-project/dev/API_TOKEN] exit=0 dur=<duration> status=ok
+exit_code=0
+
+Read backwards: tok-fake-not-a-real-secret (the fake token, unmasked)

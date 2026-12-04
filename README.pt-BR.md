@@ -67,7 +67,7 @@ Com o plugin de segredos da AWS ou do GCP do OpenBao, `credentials: ["aws:aws/cr
 - Os valores nunca passam pelas mensagens MCP; o comando executado os recebe, como em qualquer uso real de credencial.
 - Os comandos rodam sem shell, só se estiverem em `KEYHOLDER_ALLOW`, e só com referências dentro de `KEYHOLDER_SCOPE`.
 - `BAO_*`, `VAULT_*` e `KEYHOLDER_*` nunca chegam ao processo filho.
-- O mascaramento casa só o valor exato. Nunca libere shells ou interpretadores (`sh`, `bash`, `python`, `env`).
+- O mascaramento cobre o valor e suas codificações comuns (base64, hexadecimal, URL), não toda transformação. Nunca libere shells ou interpretadores (`sh`, `bash`, `python`, `env`).
 - Uma linha `/kh` nunca chega ao modelo; o cliente de chat e outros hooks de prompt da máquina a recebem.
 - Não protege contra um agente hostil rodando com o seu próprio usuário do sistema.
 

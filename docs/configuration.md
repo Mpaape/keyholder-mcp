@@ -102,19 +102,22 @@ Input:
 | `env` | map | Extra variables for the child; values may contain placeholders. Names `BAO_*`, `VAULT_*`, `KEYHOLDER_*` are refused |
 | `files` | map | Variables that receive the **path** of a temporary file holding the value (mode 0600, deleted after the run), for tools that read a credential from a file; `{{file:VAR}}` in `args` or `env` is that path |
 | `credentials` | list of strings | Cloud credentials set the way each CLI expects: `aws:<path>` or `gcp:<path>`. See [Dynamic credentials](#dynamic-credentials) |
+| `stdin` | string | Text for the command's standard input; may contain placeholders. For programs that read a password there: `docker login --password-stdin`, `sudo -S`, `su`. End it with `\n` when the program reads a line |
+| `askpass` | string or list | The answer for a program that asks for a password through a helper: ssh (a password or a key's passphrase), `sudo -A`, git. A string answers every question. A list answers by a word of the question, in any letter case: `[{"prompt":"Username","answer":"ci-bot"},{"prompt":"Password","answer":"{{vault://my-project/git/TOKEN}}"}]` |
+| `ssh_keys` | list of strings | Private keys, as placeholders, loaded into an ssh-agent that Keyholder starts for this run and stops after it. ssh, scp, rsync and git over SSH use them through `SSH_AUTH_SOCK`; the key is never a file. A passphrase goes in `askpass`. Linux, macOS and WSL; needs `ssh-agent` and `ssh-add` |
 
 Output:
 
 | Field | Meaning |
 | --- | --- |
 | `exit_code` | The child's exit code |
-| `stdout`, `stderr` | Up to 64 KiB each, with every resolved value replaced by `[hidden:<reference>]` |
+| `stdout`, `stderr` | Up to 64 KiB each, with every resolved value replaced by `[hidden:<reference>]`: the value as it is and in base64, hexadecimal, URL encoding and as a JSON string. The output is masked first and cut after, so a value at the cut never shows in part |
 | `refs_used` | References resolved in this run |
 | `truncated` | Output went over 64 KiB |
 | `timed_out` | The run hit `KEYHOLDER_TIMEOUT` |
 | `notes` | What happened after the run, for example `revoked 1 dynamic credential lease(s) after the run` |
 
-The command runs **without a shell**: `exec` with the argument list, stdin from the null device. Pipes, redirections and `$VAR` are not interpreted, and special characters inside a secret are never treated as code.
+The command runs **without a shell**: `exec` with the argument list, and stdin from the null device unless `stdin` is given. With `askpass`, Keyholder sets `SSH_ASKPASS`, `SUDO_ASKPASS` and `GIT_ASKPASS` to a helper of the run that prints the answer; the [logins tutorial](tutorials/logins.md) shows each case with the real programs. When a run hits `KEYHOLDER_TIMEOUT`, the command and every process it started are stopped. Pipes, redirections and `$VAR` are not interpreted, and special characters inside a secret are never treated as code.
 
 Errors (not allowed, out of scope, missing reference, access denied) come back as tool errors with a message the agent can act on, without URLs or vault response bodies.
 
@@ -201,7 +204,7 @@ Quotes are optional: one matching pair of `"` or `'` around the value is removed
 Keyholder kept the value in the vault as {{kh://k7f3a9qd}} (expires in 1h). It was not sent to the model. Now tell the agent what to do with it, by that reference.
 ```
 
-The spellings `/keyholder:kh ...` and `/mcp__keyholder__kh ...` are held back the same way.
+The spellings `/keyholder:kh ...` and `/mcp__keyholder__kh ...` are held back the same way. So is a line that was meant as `/kh` but typed or pasted differently: in upper case (`/KH`), with `:` or `=` in place of the space (`/kh:value`), with an invisible character before the slash, with the value on the next line, or with `/kh` at the start of a later line of the prompt.
 
 | Point | Behavior |
 | --- | --- |
@@ -254,7 +257,7 @@ Verified by testing against Claude Code 2.1.336. The [security model](security.m
 1. **Linux, macOS and WSL only.** The hook and the server talk over a Unix socket. On native Windows the hook still blocks the line and says so; use WSL.
 2. **Claude Code only, for the `/kh` line.** It needs a prompt hook that can block. With other clients, use `keyholder-mcp stash` in a terminal.
 3. **The line is typed into the chat client.** The model does not get it, but the client itself and other prompt hooks installed on the machine receive the same line. If a memory or logging tool with its own `UserPromptSubmit` hook is installed, use `keyholder-mcp stash` in a terminal instead.
-4. **The same limits as every reference.** The executed command receives the value, and masking matches the exact value only.
+4. **The same limits as every reference.** The executed command receives the value, and masking covers the value and its common encodings, not every transformation.
 
 Recorded in the [handover tutorial](tutorials/handover.md).
 

@@ -67,7 +67,7 @@ With OpenBao's AWS or GCP secrets plugin, `credentials: ["aws:aws/creds/deploy"]
 - Values never pass through MCP messages; the executed command does receive them, as any real use of a credential does.
 - Commands run without a shell, only if named in `KEYHOLDER_ALLOW`, and only with references inside `KEYHOLDER_SCOPE`.
 - `BAO_*`, `VAULT_*` and `KEYHOLDER_*` never reach the child process.
-- Masking matches the exact value only. Never allow shells or interpreters (`sh`, `bash`, `python`, `env`).
+- Masking covers the value and its common encodings (base64, hexadecimal, URL), not every transformation. Never allow shells or interpreters (`sh`, `bash`, `python`, `env`).
 - A `/kh` line never reaches the model; the chat client and other prompt hooks on the machine do receive it.
 - It does not protect against a hostile agent running as your own OS user.
 

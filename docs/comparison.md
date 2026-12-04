@@ -37,7 +37,7 @@ The two models combine: an administration server for a trusted operator session,
 The guarantee is about the conversation with the model, and it has edges:
 
 - The command Keyholder runs receives the value, as any real use of a credential does.
-- Masking matches the exact value. A command that encodes it (base64, for example) escapes the mask; the [masking tutorial](tutorials/masking.md) shows it, and the allow list is how you prevent it.
+- Masking covers the value and its common encodings (base64, hexadecimal, URL). A command that transforms it some other way escapes the mask; the [masking tutorial](tutorials/masking.md) shows it, and the allow list is how you prevent it.
 - A hostile agent running as your own OS user can go around any MCP server.
 
 The [security model](security.md) lists every limit.

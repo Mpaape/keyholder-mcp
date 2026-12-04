@@ -35,6 +35,10 @@ pub struct Tutorial {
     pub needs: &'static [&'static str],
     /// Variables every command of the tutorial sees.
     pub env: &'static [(&'static str, &'static str)],
+    /// A Dockerfile, when the tutorial needs a machine of its own: accounts
+    /// with passwords, an SSH server, sudo. The cases then run inside a
+    /// container of that image, as its unprivileged user.
+    pub image: Option<&'static str>,
     /// Whether a dev server (in memory) is started before `setup`.
     pub dev_vault: bool,
     /// Runs before the vault starts, for example to give it a plugin.
@@ -166,7 +170,7 @@ impl Ctx {
         }
         Ok(Self {
             root: root.to_owned(),
-            out: root.join("demo/tutorials").join(tutorial.name).join("out"),
+            out: out_dir(root, tutorial),
             work,
             env,
             root_token: DEV_ROOT_TOKEN.to_owned(),
@@ -286,9 +290,18 @@ impl Ctx {
     pub fn show_as(&mut self, display: &str, cmd: &Cmd) -> Result<()> {
         let done = self.run(cmd)?;
         let mut text = format!("\n$ {display}\n{}", normalize(&done.stdout));
+        // Output that does not end its last line (a prompt, a bare value)
+        // gets a line end here, so the next part starts on its own line.
+        let end_line = |text: &mut String| {
+            if !text.ends_with('\n') {
+                text.push('\n');
+            }
+        };
         if !done.stderr.is_empty() {
+            end_line(&mut text);
             let _ = write!(text, "--- stderr\n{}", normalize(&done.stderr));
         }
+        end_line(&mut text);
         let _ = writeln!(text, "exit_code={}", done.code);
         self.append(&text)?;
         self.last = done;
@@ -450,6 +463,21 @@ impl Drop for Ctx {
         }
     }
 }
+
+/// Where the case files go: `demo/tutorials/<name>/out`, or the directory
+/// the container run was given.
+pub fn out_dir(root: &Path, tutorial: &Tutorial) -> PathBuf {
+    std::env::var_os(ENV_OUT_DIR)
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(
+            || root.join("demo/tutorials").join(tutorial.name).join("out"),
+            PathBuf::from,
+        )
+}
+
+/// Set for the run inside a tutorial's container.
+pub const ENV_IN_CONTAINER: &str = "KH_IN_CONTAINER";
+pub const ENV_OUT_DIR: &str = "KH_OUT_DIR";
 
 /// Variables of the host that would change a record: proxies (everything
 /// here is local), cloud credentials or settings (the cloud tutorial gives

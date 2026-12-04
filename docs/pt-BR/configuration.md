@@ -102,19 +102,22 @@ Entrada:
 | `env` | mapa | Variáveis extras para o filho; os valores podem conter placeholders. Nomes `BAO_*`, `VAULT_*`, `KEYHOLDER_*` são recusados |
 | `files` | mapa | Variáveis que recebem o **caminho** de um arquivo temporário com o valor (modo 0600, apagado depois da execução), para ferramentas que leem a credencial de um arquivo; `{{file:VAR}}` em `args` ou `env` é esse caminho |
 | `credentials` | lista de textos | Credenciais de nuvem no formato que cada CLI espera: `aws:<caminho>` ou `gcp:<caminho>`. Veja [Credenciais dinâmicas](#credenciais-dinamicas) |
+| `stdin` | texto | Texto para a entrada padrão do comando; pode conter placeholders. Para programas que leem a senha dali: `docker login --password-stdin`, `sudo -S`, `su`. Termine com `\n` quando o programa lê uma linha |
+| `askpass` | texto ou lista | A resposta para um programa que pede a senha por um auxiliar: ssh (senha ou frase de uma chave), `sudo -A`, git. Um texto responde a toda pergunta. Uma lista responde por uma palavra da pergunta, em maiúsculas ou minúsculas: `[{"prompt":"Username","answer":"ci-bot"},{"prompt":"Password","answer":"{{vault://my-project/git/TOKEN}}"}]` |
+| `ssh_keys` | lista de textos | Chaves privadas, como placeholders, carregadas num ssh-agent que o Keyholder inicia para esta execução e encerra ao final. ssh, scp, rsync e git por SSH usam a chave por `SSH_AUTH_SOCK`; ela nunca vira arquivo. A frase da chave vai em `askpass`. Linux, macOS e WSL; precisa de `ssh-agent` e `ssh-add` |
 
 Saída:
 
 | Campo | Significado |
 | --- | --- |
 | `exit_code` | Código de saída do filho |
-| `stdout`, `stderr` | Até 64 KiB cada, com todo valor resolvido trocado por `[hidden:<referência>]` |
+| `stdout`, `stderr` | Até 64 KiB cada, com todo valor resolvido trocado por `[hidden:<referência>]`: o valor como ele é e também em base64, hexadecimal, codificação de URL e como texto JSON. A saída é mascarada primeiro e cortada depois, então um valor no ponto do corte nunca aparece pela metade |
 | `refs_used` | Referências resolvidas nesta execução |
 | `truncated` | A saída passou de 64 KiB |
 | `timed_out` | A execução atingiu `KEYHOLDER_TIMEOUT` |
 | `notes` | O que aconteceu depois da execução, por exemplo `revoked 1 dynamic credential lease(s) after the run` |
 
-O comando roda **sem shell**: `exec` com a lista de argumentos e stdin no dispositivo nulo. Pipes, redirecionamentos e `$VAR` não são interpretados, e caracteres especiais dentro de um segredo nunca viram código.
+O comando roda **sem shell**: `exec` com a lista de argumentos, e stdin no dispositivo nulo quando `stdin` não é informado. Com `askpass`, o Keyholder aponta `SSH_ASKPASS`, `SUDO_ASKPASS` e `GIT_ASKPASS` para um auxiliar da execução, que imprime a resposta; o [tutorial de logins](tutorials/logins.md) mostra cada caso com os programas reais. Quando a execução atinge `KEYHOLDER_TIMEOUT`, o comando e todo processo que ele iniciou são encerrados. Pipes, redirecionamentos e `$VAR` não são interpretados, e caracteres especiais dentro de um segredo nunca viram código.
 
 Erros (não permitido, fora do escopo, referência inexistente, acesso negado) voltam como erro da tool, com uma mensagem que o agente consegue usar, sem URLs nem corpo de resposta do cofre.
 
@@ -201,7 +204,7 @@ As aspas são opcionais: um par de `"` ou `'` em volta do valor é removido, e o
 Keyholder kept the value in the vault as {{kh://k7f3a9qd}} (expires in 1h). It was not sent to the model. Now tell the agent what to do with it, by that reference.
 ```
 
-As grafias `/keyholder:kh ...` e `/mcp__keyholder__kh ...` são seguradas do mesmo jeito.
+As grafias `/keyholder:kh ...` e `/mcp__keyholder__kh ...` são seguradas do mesmo jeito. Também é segurada uma linha que era para ser `/kh`, mas foi digitada ou colada diferente: em maiúsculas (`/KH`), com `:` ou `=` no lugar do espaço (`/kh:valor`), com um caractere invisível antes da barra, com o valor na linha seguinte, ou com `/kh` no começo de uma linha posterior do prompt.
 
 | Ponto | Comportamento |
 | --- | --- |
@@ -254,7 +257,7 @@ Verificados em teste com o Claude Code 2.1.336. O [modelo de segurança](securit
 1. **Só Linux, macOS e WSL.** O hook e o servidor conversam por um socket Unix. No Windows nativo o hook ainda bloqueia a linha e avisa; use o WSL.
 2. **Só o Claude Code, para a linha `/kh`.** Ela depende de um hook de prompt capaz de bloquear. Com outros clientes, use o `keyholder-mcp stash` num terminal.
 3. **A linha é digitada no cliente de chat.** O modelo não a recebe, mas o próprio cliente e outros hooks de prompt instalados na máquina recebem a mesma linha. Se houver uma ferramenta de memória ou de log com o próprio hook `UserPromptSubmit`, use o `keyholder-mcp stash` num terminal.
-4. **Os mesmos limites de toda referência.** O comando executado recebe o valor, e o mascaramento só casa o valor exato.
+4. **Os mesmos limites de toda referência.** O comando executado recebe o valor, e o mascaramento cobre o valor e suas codificações comuns, não toda transformação.
 
 Gravado no [tutorial de entrega de um segredo](tutorials/handover.md).
 
