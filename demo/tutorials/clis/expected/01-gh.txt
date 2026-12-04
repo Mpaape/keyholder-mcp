@@ -1,0 +1,39 @@
+# gh with a token from the vault, and the commands that print it
+
+For github.com the variable is GH_TOKEN; for a GitHub Enterprise host, as here, GH_ENTERPRISE_TOKEN.
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"gh","args":["api","/user"],"env":{"GH_ENTERPRISE_TOKEN":"{{vault://my-project/github/TOKEN}}"}}' keyholder_run '{"command":"gh","args":["auth","token"],"env":{"GH_ENTERPRISE_TOKEN":"{{vault://my-project/github/TOKEN}}"}}' keyholder_run '{"command":"gh","args":["auth","status","--show-token"],"env":{"GH_ENTERPRISE_TOKEN":"{{vault://my-project/github/TOKEN}}"}}'
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/github/TOKEN"
+  ],
+  "stderr": "",
+  "stdout": "{\"login\":\"ana\",\"name\":\"api says: hello, caller with header Authorization: token [hidden:vault://my-project/github/TOKEN]\"}\n"
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/github/TOKEN"
+  ],
+  "stderr": "",
+  "stdout": "[hidden:vault://my-project/github/TOKEN]\n"
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://my-project/github/TOKEN"
+  ],
+  "stderr": "",
+  "stdout": "127.0.0.1:18443\n  ✓ Logged in to 127.0.0.1:18443 account ana (GH_ENTERPRISE_TOKEN)\n  - Active account: true\n  - Git operations protocol: https\n  - Token: [hidden:vault://my-project/github/TOKEN]\n"
+}
+--- stderr
+<timestamp> audit cmd="gh" refs=[vault://my-project/github/TOKEN] exit=0 dur=<duration> status=ok
+<timestamp> audit cmd="gh" refs=[vault://my-project/github/TOKEN] exit=0 dur=<duration> status=ok
+<timestamp> audit cmd="gh" refs=[vault://my-project/github/TOKEN] exit=0 dur=<duration> status=ok
+exit_code=0
+
+Did the GitHub API receive the token? yes

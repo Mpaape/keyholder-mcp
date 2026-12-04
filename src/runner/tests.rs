@@ -93,6 +93,8 @@ fn runner(mode: &str, values: &[(&str, &str)], extra_env: &[(&str, &str)]) -> (R
         helper_program: Some(
             helper_dir().join(format!("kh-helper{}", std::env::consts::EXE_SUFFIX)),
         ),
+        preload: None,
+        known: Known::default(),
     };
     (r, probe)
 }
@@ -770,4 +772,80 @@ async fn prompts_and_stdin_do_not_go_together() {
         .await
         .unwrap_err();
     assert!(failure.error.to_string().contains("each entry needs"));
+}
+
+/// A value a run resolved stays hidden in later runs that do not name it:
+/// a command may have saved it, as gh auth login and aws configure set do.
+#[tokio::test]
+async fn a_value_from_an_earlier_run_stays_hidden() {
+    let (r, _) = runner("echo", STORED, &[]);
+    r.run(&request(serde_json::json!({
+        "command": "kh-helper",
+        "args": ["{{vault://proj/dev/TOKEN}}"],
+    })))
+    .await
+    .unwrap();
+    // The value comes back as a plain argument now, as if read from a file
+    // the first run wrote.
+    let out = r
+        .run(&request(serde_json::json!({
+            "command": "kh-helper",
+            "args": ["tok-SUPER-secret"],
+        })))
+        .await
+        .unwrap();
+    assert!(out.refs_used.is_empty());
+    assert!(
+        out.stdout.contains("[hidden:vault://proj/dev/TOKEN]") && !out.stdout.contains("tok-SUPER"),
+        "{}",
+        out.stdout
+    );
+}
+
+/// The preloaded values are hidden from the first run on.
+#[tokio::test]
+async fn preloaded_values_are_hidden_without_a_reference() {
+    let (mut r, _) = runner("echo", STORED, &[]);
+    r.preload = Some(Box::new(|| {
+        Box::pin(async { vec![("key-123456".to_owned(), "vault://proj/dev/KEY".to_owned())] })
+    }));
+    let out = r
+        .run(&request(serde_json::json!({
+            "command": "kh-helper",
+            "args": ["key-123456"],
+        })))
+        .await
+        .unwrap();
+    assert!(
+        out.stdout.contains("[hidden:vault://proj/dev/KEY]"),
+        "{}",
+        out.stdout
+    );
+}
+
+/// A credential variable in the server's environment does not reach the
+/// command; set by the request, from a reference, it does.
+#[tokio::test]
+async fn inherited_credential_variables_are_dropped() {
+    let (r, _) = runner(
+        "env",
+        STORED,
+        &[
+            ("GH_TOKEN", "gh-inherited"),
+            ("AWS_SECRET_ACCESS_KEY", "aws-inherited"),
+            ("AWS_REGION", "us-east-1"),
+        ],
+    );
+    let out = r
+        .run(&request(serde_json::json!({
+            "command": "kh-helper",
+            "env": { "GH_TOKEN": "{{vault://proj/dev/TOKEN}}" },
+        })))
+        .await
+        .unwrap();
+    // The child prints the names of its variables.
+    let names: Vec<&str> = out.stdout.lines().collect();
+    assert!(names.contains(&"GH_TOKEN"), "{names:?}");
+    assert!(!names.contains(&"AWS_SECRET_ACCESS_KEY"), "{names:?}");
+    assert!(names.contains(&"AWS_REGION"), "{names:?}");
 }
