@@ -28,6 +28,7 @@ Agents need API keys, passwords, cloud credentials and tokens to do real work. P
 | by asking a helper: ssh with a password, `sudo -A`, git | `askpass` | [Logins](tutorials/logins.md) |
 | as a private key: ssh, scp, git over SSH | `ssh_keys`, an agent for that run | [Logins](tutorials/logins.md) |
 | as cloud credentials made for one run: aws, gcloud | `credentials` | [Cloud credentials](tutorials/cloud.md) |
+| as a one-time code, a certificate or a database user made for the run | `{{bao://path#field}}` | [Secrets made when they are used](tutorials/engines.md) |
 | from your password manager: pass, 1Password, Bitwarden, a keychain | `{{ext://provider/entry}}`, with no vault needed | [A password manager as the store](tutorials/providers.md) |
 | from you, typed in the chat without the model seeing it | `/kh`, then `{{kh://id}}` | [Handing over a secret](tutorials/handover.md) |
 

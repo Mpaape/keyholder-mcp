@@ -15,6 +15,14 @@
 //!       └─── path ────┘ └── key ─┘
 //! ```
 //!
+//! Some engines create the secret from what is asked: a certificate for a
+//! name, a credential with a lifetime. The parameters go after the path,
+//! as in a URL, and the path is then written to instead of read:
+//!
+//! ```text
+//! bao://pki/issue/agent?common_name=svc.example.test&ttl=10m#certificate
+//! ```
+//!
 //! A `kh://` reference points at a temporary value the user handed over in
 //! the chat (`/kh`), kept in the session's own corner of the vault:
 //!
@@ -70,6 +78,9 @@ pub struct Ref {
     /// value.
     pub key: String,
     pub kind: RefKind,
+    /// Parameters of a dynamic secret, in the order written. Empty for
+    /// every other reference.
+    pub params: Vec<(String, String)>,
 }
 
 impl Ref {
@@ -78,6 +89,7 @@ impl Ref {
             path: path.into(),
             key: key.into(),
             kind: RefKind::Stored,
+            params: Vec::new(),
         }
     }
 
@@ -86,6 +98,7 @@ impl Ref {
             path: path.into(),
             key: key.into(),
             kind: RefKind::Dynamic,
+            params: Vec::new(),
         }
     }
 
@@ -94,6 +107,7 @@ impl Ref {
             path: id.into(),
             key: String::new(),
             kind: RefKind::Temporary,
+            params: Vec::new(),
         }
     }
 
@@ -104,7 +118,23 @@ impl Ref {
             path: path.into(),
             key: key.into(),
             kind: RefKind::External,
+            params: Vec::new(),
         }
+    }
+
+    /// What a dynamic reference asks the vault for: the path, and the
+    /// parameters as written after it. Two fields of the same source come
+    /// from the same answer.
+    pub fn source(&self) -> String {
+        if self.params.is_empty() {
+            return self.path.clone();
+        }
+        let query: Vec<String> = self
+            .params
+            .iter()
+            .map(|(name, value)| format!("{name}={}", encode_param(value)))
+            .collect();
+        format!("{}?{}", self.path, query.join("&"))
     }
 
     pub fn is_dynamic(&self) -> bool {
@@ -134,7 +164,7 @@ impl fmt::Display for Ref {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.kind {
             RefKind::Stored => write!(f, "{SCHEME}{}/{}", self.path, self.key),
-            RefKind::Dynamic => write!(f, "{DYNAMIC_SCHEME}{}#{}", self.path, self.key),
+            RefKind::Dynamic => write!(f, "{DYNAMIC_SCHEME}{}#{}", self.source(), self.key),
             RefKind::Temporary => write!(f, "{TEMP_SCHEME}{}", self.path),
             RefKind::External if self.key.is_empty() => write!(f, "{EXTERNAL_SCHEME}{}", self.path),
             RefKind::External => write!(f, "{EXTERNAL_SCHEME}{}#{}", self.path, self.key),
@@ -157,13 +187,22 @@ fn invalid(msg: String) -> Error {
 /// path and a key, and rejects empty segments, "." and "..".
 pub fn parse(s: &str) -> Result<Ref> {
     if let Some(rest) = s.strip_prefix(DYNAMIC_SCHEME) {
-        let Some((path, key)) = rest.split_once('#') else {
+        let Some((source, key)) = rest.split_once('#') else {
             return Err(invalid(format!("{s:?} needs #field after the path")));
         };
+        let (path, query) = source.split_once('?').unwrap_or((source, ""));
         if valid_path(path).is_err() || valid_key(key).is_err() {
             return Err(invalid(format!("{s:?}")));
         }
-        return Ok(Ref::dynamic(path, key));
+        let mut r = Ref::dynamic(path, key);
+        if source.contains('?') {
+            r.params = parse_params(query).ok_or_else(|| {
+                invalid(format!(
+                    "{s:?}: parameters are name=value pairs joined by &"
+                ))
+            })?;
+        }
+        return Ok(r);
     }
     if let Some(rest) = s.strip_prefix(EXTERNAL_SCHEME) {
         let (path, key) = rest.split_once('#').unwrap_or((rest, ""));
@@ -196,6 +235,52 @@ pub fn parse(s: &str) -> Result<Ref> {
         Some((key, path)) => Ok(Ref::stored(path.join("/"), *key)),
         None => Err(invalid(format!("{s:?} needs a path and a key"))),
     }
+}
+
+/// The characters a parameter value may have as they are; any other is
+/// written as `%XX`.
+fn plain_in_param(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '@' | ':' | '/' | ',' | '*' | '+' | '-')
+}
+
+fn encode_param(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if plain_in_param(char::from(byte)) {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// `name=value&name=value`, with `%XX` in a value for any character that
+/// cannot be written as it is. `None` when it is not that.
+fn parse_params(query: &str) -> Option<Vec<(String, String)>> {
+    let mut params = Vec::new();
+    for pair in query.split('&') {
+        let (name, value) = pair.split_once('=')?;
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return None;
+        }
+        let mut bytes = Vec::with_capacity(value.len());
+        let mut rest = value;
+        while let Some(c) = rest.chars().next() {
+            if c == '%' {
+                let hex = rest.get(1..3)?;
+                bytes.push(u8::from_str_radix(hex, 16).ok()?);
+                rest = &rest[3..];
+            } else if plain_in_param(c) {
+                bytes.push(c as u8);
+                rest = &rest[1..];
+            } else {
+                return None;
+            }
+        }
+        params.push((name.to_owned(), String::from_utf8(bytes).ok()?));
+    }
+    Some(params)
 }
 
 /// Checks a secret path (`my-project/dev`) with the same segment rules as a
@@ -293,6 +378,53 @@ mod tests {
             ("my-project/dev", "API_TOKEN")
         );
         assert_eq!(r.to_string(), "vault://my-project/dev/API_TOKEN");
+    }
+
+    #[test]
+    fn parse_dynamic_with_parameters() {
+        let text = "bao://pki/issue/agent?common_name=svc.example.test&ttl=10m#certificate";
+        let r = parse(text).unwrap();
+        assert_eq!(
+            (r.path.as_str(), r.key.as_str()),
+            ("pki/issue/agent", "certificate")
+        );
+        assert_eq!(
+            r.params,
+            [
+                ("common_name".to_owned(), "svc.example.test".to_owned()),
+                ("ttl".to_owned(), "10m".to_owned())
+            ]
+        );
+        assert_eq!(r.to_string(), text);
+        assert_eq!(
+            r.source(),
+            "pki/issue/agent?common_name=svc.example.test&ttl=10m"
+        );
+        // A value with a space or an equals sign is written with %XX.
+        let r =
+            parse("bao://ssh/sign/deploy?public_key=ssh-ed25519%20AAAA%3D%3D#signed_key").unwrap();
+        assert_eq!(r.params[0].1, "ssh-ed25519 AAAA==");
+        assert_eq!(
+            r.to_string(),
+            "bao://ssh/sign/deploy?public_key=ssh-ed25519%20AAAA%3D%3D#signed_key"
+        );
+        // Without parameters nothing changes.
+        assert!(
+            parse("bao://aws/creds/deploy#access_key")
+                .unwrap()
+                .params
+                .is_empty()
+        );
+        for bad in [
+            "bao://pki/issue/agent?#certificate",
+            "bao://pki/issue/agent?common_name#certificate",
+            "bao://pki/issue/agent?=x#certificate",
+            "bao://pki/issue/agent?a=b c#certificate",
+            "bao://pki/issue/agent?a=%zz#certificate",
+            "bao://pki/issue/agent?a-b=c#certificate",
+        ] {
+            assert!(parse(bad).expect_err(bad).is(Kind::Invalid), "{bad}");
+        }
     }
 
     #[test]

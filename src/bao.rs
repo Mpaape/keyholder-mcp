@@ -891,20 +891,39 @@ impl Run {
             }
             RefKind::Dynamic => {}
         }
-        if !self.dynamic.contains_key(&r.path) {
-            let sec = self
-                .s
-                .c
-                .read(&r.path)
-                .await
-                .map_err(|e| clean_err(&format!("read {}", r.path), e))?;
-            let sec = sec.ok_or_else(not_found)?;
+        // One request per path and parameters, so the fields of one answer
+        // belong together: a certificate and its private key.
+        let source = r.source();
+        if !self.dynamic.contains_key(&source) {
+            let sec = if r.params.is_empty() {
+                self.s
+                    .c
+                    .read(&r.path)
+                    .await
+                    .map_err(|e| clean_err(&format!("read {}", r.path), e))?
+                    .ok_or_else(not_found)?
+            } else {
+                // With parameters the engine is asked to make the secret.
+                let body: serde_json::Map<String, Value> = r
+                    .params
+                    .iter()
+                    .map(|(name, value)| (name.clone(), Value::String(value.clone())))
+                    .collect();
+                self.s
+                    .c
+                    .call(Method::POST, &r.path, Some(&Value::Object(body)))
+                    .await
+                    .map_err(|e| match e {
+                        CallError::Status(404) => not_found(),
+                        other => clean_err(&format!("write {}", r.path), other),
+                    })?
+            };
             if let Some(lease) = sec["lease_id"].as_str().filter(|l| !l.is_empty()) {
                 self.leases.push((lease.to_owned(), r.path.clone()));
             }
-            self.dynamic.insert(r.path.clone(), sec["data"].clone());
+            self.dynamic.insert(source.clone(), sec["data"].clone());
         }
-        match &self.dynamic[&r.path][&r.key] {
+        match &self.dynamic[&source][&r.key] {
             Value::String(s) if !s.is_empty() => Ok(s.clone()),
             Value::String(_) | Value::Null => Err(not_found()),
             v @ (Value::Bool(_) | Value::Number(_)) => Ok(v.to_string()),

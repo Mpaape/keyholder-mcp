@@ -134,6 +134,11 @@ pub const SECTIONS: &[Section] = &[
                 "Login no cofre",
             ),
             page(
+                "tutorials/engines.md",
+                "Secrets made when they are used",
+                "Segredos criados na hora do uso",
+            ),
+            page(
                 "tutorials/cloud.md",
                 "Cloud credentials",
                 "Credenciais de nuvem",

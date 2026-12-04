@@ -28,6 +28,7 @@ Agentes precisam de chaves de API, senhas, credenciais de nuvem e tokens para fa
 | perguntando a um auxiliar: ssh com senha, `sudo -A`, git | `askpass` | [Logins](tutorials/logins.md) |
 | como chave privada: ssh, scp, git por SSH | `ssh_keys`, um agente só para aquela execução | [Logins](tutorials/logins.md) |
 | como credencial de nuvem criada para uma execução: aws, gcloud | `credentials` | [Credenciais de nuvem](tutorials/cloud.md) |
+| como código de uso único, certificado ou usuário de banco criado para a execução | `{{bao://caminho#campo}}` | [Segredos criados na hora do uso](tutorials/engines.md) |
 | do seu gerenciador de senhas: pass, 1Password, Bitwarden, as chaves do sistema | `{{ext://provedor/entrada}}`, sem precisar de cofre | [Um gerenciador de senhas como cofre](tutorials/providers.md) |
 | de você, digitada no chat sem o modelo ver | `/kh`, depois `{{kh://id}}` | [Entregar um segredo no chat](tutorials/handover.md) |
 

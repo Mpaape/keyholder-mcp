@@ -114,13 +114,31 @@ struct DynamicEntry {
     usage: String,
 }
 
-/// Suggests how to use a dynamic path, from the path shapes of the OpenBao
-/// AWS and GCP secrets engines.
+/// Suggests how to use a dynamic path, from the path shapes of OpenBao's
+/// secrets engines.
 pub fn dynamic_use(path: &str) -> String {
     let parts: Vec<&str> = path.split('/').collect();
     let n = parts.len();
+    // A database engine gives a user and a password made for the run.
+    let database = parts.first().is_some_and(|mount| {
+        ["database", "db", "postgres", "mysql"]
+            .iter()
+            .any(|word| mount.contains(word))
+    });
+    if n >= 3 && database && matches!(parts[n - 2], "creds" | "static-creds") {
+        return format!("{{{{bao://{path}#username}}}} and {{{{bao://{path}#password}}}}");
+    }
     if n >= 3 && matches!(parts[n - 2], "creds" | "sts") {
         return format!("credentials: [\"aws:{path}\"]");
+    }
+    // A one-time code, and a certificate issued for a name.
+    if n >= 3 && parts[n - 2] == "code" {
+        return format!("{{{{bao://{path}#code}}}}");
+    }
+    if n >= 3 && parts[n - 2] == "issue" {
+        return format!(
+            "{{{{bao://{path}?common_name=<name>#certificate}}}} and #private_key, from the same answer"
+        );
     }
     if n >= 4
         && parts[n - 1] == "token"
@@ -467,7 +485,19 @@ mod tests {
         );
         assert_eq!(
             dynamic_use("pki/issue/agent"),
-            "{{bao://pki/issue/agent#<field>}}"
+            "{{bao://pki/issue/agent?common_name=<name>#certificate}} and #private_key, from the same answer"
+        );
+        assert_eq!(
+            dynamic_use("totp/code/my-app"),
+            "{{bao://totp/code/my-app#code}}"
+        );
+        assert_eq!(
+            dynamic_use("database/creds/readonly"),
+            "{{bao://database/creds/readonly#username}} and {{bao://database/creds/readonly#password}}"
+        );
+        assert_eq!(
+            dynamic_use("transit/sign/key"),
+            "{{bao://transit/sign/key#<field>}}"
         );
     }
 

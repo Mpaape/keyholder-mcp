@@ -202,6 +202,17 @@ When the command ends, Keyholder revokes every lease the run created. What that 
 
 Prefer `iam_user` roles when the credential must die with the command. A lease that cannot be revoked is reported in `notes`. Full walkthrough: [Cloud credentials tutorial](tutorials/cloud.md).
 
+Any other engine is used with a `bao://` reference to its path, once the path is in `KEYHOLDER_DYNAMIC`:
+
+| Engine | Reference |
+| --- | --- |
+| TOTP: the one-time code of the moment | `{{bao://totp/code/my-app#code}}` |
+| PKI: a certificate for a name | `{{bao://pki/issue/agent?common_name=svc.example.test&ttl=10m#certificate}}` and `#private_key` |
+| Database: a user made for the run | `{{bao://database/creds/readonly#username}}` and `#password` |
+| SSH: a signed public key | `{{bao://ssh/sign/deploy?public_key=<key>#signed_key}}` |
+
+Parameters go after the path, as in a URL: `?name=value&name=value`. A value may have letters, digits and `_ . @ : / , * + -` as they are; any other character is written as `%XX` (`%20` for a space). Without parameters the path is read; with parameters Keyholder writes them to the path, which is how an engine is asked to make a secret. Within one run each path with its parameters is asked once, so a certificate and its key match. `KEYHOLDER_DYNAMIC` lists the path, without parameters; what the parameters may be is the role's business in the vault. The [engines tutorial](tutorials/engines.md) runs the TOTP and PKI lines against a real OpenBao; the database and SSH lines were not run in this project's CI.
+
 ## Policy
 
 The [example policy](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/policy-project-read.hcl) grants exactly what the three tools need for one project:

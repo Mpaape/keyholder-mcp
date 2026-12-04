@@ -394,6 +394,14 @@ impl Ctx {
         }
     }
 
+    /// The Authorization header the echo API received last.
+    pub fn api_received(&self) -> String {
+        self.echo
+            .as_ref()
+            .map(Echo::last_authorization)
+            .unwrap_or_default()
+    }
+
     /// Starts a program that keeps running, with its output in a log file of
     /// the work directory. Returns a handle for `stop`.
     pub fn spawn(&mut self, cmd: &Cmd, log: &str) -> Result<usize> {

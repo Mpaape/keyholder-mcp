@@ -120,6 +120,15 @@ fn answer(vault: &Shared, method: &str, target: &str, body: &[u8]) -> (u16, Valu
             200,
             json!({"lease_id": "aws/creds/deploy/abc", "data": {"access_key": "AKIAFAKE", "secret_key": "fake-secret", "session_token": null, "ttl": 900}}),
         ),
+        // An engine that makes the secret from what is asked.
+        ("POST", "pki/issue/agent") => (
+            200,
+            json!({"lease_id": "pki/issue/agent/xyz", "data": {
+                "certificate": format!("CERT for {}", sent["common_name"].as_str().unwrap_or("?")),
+                "private_key": "KEY-fake",
+                "serial_number": "01:02"
+            }}),
+        ),
         ("PUT", "sys/leases/revoke") => {
             let id = serde_json::from_slice::<Value>(body).unwrap()["lease_id"]
                 .as_str()
@@ -778,4 +787,48 @@ fn loopback_addresses() {
         assert!(is_loopback(addr), "{addr}");
     }
     assert!(!is_loopback("https://vault.example.com:8200"));
+}
+
+/// A reference with parameters writes to the path, once per run, and both
+/// fields come from that one answer.
+#[tokio::test]
+async fn dynamic_with_parameters_asks_the_engine_once() {
+    let (cfg, vault) = start(Vault::default()).await;
+    let store = Arc::new(Store::open(&cfg, "secret", "my-project").await.unwrap());
+    let mut run = store.begin();
+    let field = |name: &str| {
+        crate::refs::parse(&format!(
+            "bao://pki/issue/agent?common_name=svc.example.test&ttl=10m#{name}"
+        ))
+        .unwrap()
+    };
+    assert_eq!(
+        run.resolve(&field("certificate")).await.unwrap(),
+        "CERT for svc.example.test"
+    );
+    assert_eq!(
+        run.resolve(&field("private_key")).await.unwrap(),
+        "KEY-fake"
+    );
+    // Other parameters are another request.
+    let other =
+        crate::refs::parse("bao://pki/issue/agent?common_name=other.example.test#certificate")
+            .unwrap();
+    assert_eq!(
+        run.resolve(&other).await.unwrap(),
+        "CERT for other.example.test"
+    );
+    let posts = vault
+        .lock()
+        .unwrap()
+        .seen
+        .iter()
+        .filter(|line| *line == "POST /v1/pki/issue/agent")
+        .count();
+    assert_eq!(posts, 2);
+    let notes = run.finish().await;
+    assert_eq!(
+        notes,
+        ["revoked 2 dynamic credential lease(s) after the run"]
+    );
 }

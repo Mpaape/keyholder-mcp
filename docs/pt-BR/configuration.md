@@ -202,6 +202,17 @@ Quando o comando termina, o Keyholder revoga cada lease criado pela execução. 
 
 Prefira roles `iam_user` quando a credencial precisa morrer junto com o comando. Um lease que não pôde ser revogado aparece em `notes`. Passo a passo: [tutorial de credenciais de nuvem](tutorials/cloud.md).
 
+Qualquer outro engine é usado com uma referência `bao://` para o caminho dele, depois que o caminho entra em `KEYHOLDER_DYNAMIC`:
+
+| Engine | Referência |
+| --- | --- |
+| TOTP: o código de uso único do momento | `{{bao://totp/code/my-app#code}}` |
+| PKI: um certificado para um nome | `{{bao://pki/issue/agent?common_name=svc.example.test&ttl=10m#certificate}}` e `#private_key` |
+| Banco de dados: um usuário criado para a execução | `{{bao://database/creds/readonly#username}}` e `#password` |
+| SSH: uma chave pública assinada | `{{bao://ssh/sign/deploy?public_key=<chave>#signed_key}}` |
+
+Os parâmetros vão depois do caminho, como numa URL: `?nome=valor&nome=valor`. Um valor pode ter letras, dígitos e `_ . @ : / , * + -` como são; qualquer outro caractere é escrito como `%XX` (`%20` para um espaço). Sem parâmetros o caminho é lido; com parâmetros o Keyholder os escreve no caminho, que é como se pede a um engine que crie um segredo. Dentro de uma execução, cada caminho com seus parâmetros é pedido uma vez, então um certificado e a chave dele combinam. `KEYHOLDER_DYNAMIC` lista o caminho, sem parâmetros; o que os parâmetros podem ser é assunto da role no cofre. O [tutorial de engines](tutorials/engines.md) roda as linhas de TOTP e PKI contra um OpenBao real; as de banco de dados e SSH não foram executadas no CI deste projeto.
+
 ## Política
 
 A [política de exemplo](https://github.com/Mpaape/keyholder-mcp/blob/main/deploy/policy-project-read.hcl) concede exatamente o que as três tools precisam para um projeto:

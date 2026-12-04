@@ -1,0 +1,41 @@
+# A one-time code: the seed stays in the vault, the agent uses the code of the moment
+
+$ bao secrets enable totp
+Success! Enabled the totp secrets engine at: totp/
+exit_code=0
+
+$ bao write totp/keys/my-app generate=true exported=false issuer=Example account_name=agent@example.test
+Success! Data written to: totp/keys/my-app
+exit_code=0
+
+$ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_list keyholder_run '{"command":"curl","args":["-sS","-H","Authorization: OTP {{bao://totp/code/my-app#code}}","http://127.0.0.1:18080/"]}'
+### keyholder_list
+{
+  "dynamic": [
+    {
+      "path": "totp/code/my-app",
+      "use": "{{bao://totp/code/my-app#code}}"
+    },
+    {
+      "path": "pki/issue/agent",
+      "use": "{{bao://pki/issue/agent?common_name=<name>#certificate}} and #private_key, from the same answer"
+    }
+  ],
+  "entries": [],
+  "note": "Use {{vault://path/KEY}} in the args, env or files of keyholder_run. Dynamic paths are read when the command runs and revoked after it; use them through credentials or {{bao://path#field}}.",
+  "scope": "my-project"
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "bao://totp/code/my-app#code"
+  ],
+  "stderr": "",
+  "stdout": "api says: hello, caller with header Authorization: OTP [hidden:bao://totp/code/my-app#code]\n"
+}
+--- stderr
+<timestamp> audit cmd="curl" refs=[bao://totp/code/my-app#code] exit=0 dur=<duration> status=ok
+exit_code=0
+
+Was the code the API received the valid one at that moment? yes
