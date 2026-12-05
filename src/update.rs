@@ -200,11 +200,29 @@ fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
             .map_err(|e| fail(&next, e))?;
     }
     if cfg!(windows) {
-        let old = with(".old");
-        let _ = std::fs::remove_file(&old);
+        // A name of its own: an older one may still run in an open client.
+        let old = with(&format!(".old-{}", std::process::id()));
         std::fs::rename(path, &old).map_err(|e| fail(path, e))?;
+        sweep(path);
     }
     std::fs::rename(&next, path).map_err(|e| fail(path, e))
+}
+
+/// Removes the programs earlier updates moved aside, those no longer
+/// running (Windows refuses to delete the others).
+fn sweep(path: &Path) {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return;
+    };
+    let prefix = format!("{}.old-", name.to_string_lossy());
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&prefix) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@
 - OpenBao is versioned: each release pins one version with the SHA-256 of every archive written in the code, not read from the download site. Each version goes to `bin/<version>/` and `keyholder.json` records the one the vault runs. When a newer one is pinned, `setup` and `update` restart the vault with it at once (through the pid file the vault now writes) and remove the old binary; `set`, `ls` and `rm` install it for the next start; the MCP server never downloads. A vault never goes back to an older version. A vault made by 0.8.x moves to the managed layout on its own.
 - `KEYHOLDER_BAO` names a `bao` of your own for a new personal vault; Keyholder never replaces it.
 - CI makes a personal vault from nothing on Linux, macOS and Windows on every change: OpenBao downloaded, a value kept, the vault stopped and started again.
+- A weekly workflow fails when OpenBao has a newer release than the pinned one, so the pin is bumped, re-checked by CI and shipped in a Keyholder release that `update` brings.
 
 ### Changed
 

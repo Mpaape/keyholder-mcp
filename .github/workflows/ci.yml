@@ -61,6 +61,8 @@ jobs:
       # starts and unseals it.
       - name: personal vault
         shell: bash
+        # The vault runs detached; a pipe it kept open would hang the step.
+        timeout-minutes: 10
         run: |
           set -euo pipefail
           export KEYHOLDER_HOME="$RUNNER_TEMP/keyholder-home"
