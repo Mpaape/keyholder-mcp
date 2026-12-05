@@ -9,7 +9,7 @@ keyholder-mcp setup                    # uma vez: um cofre seu nesta máquina, r
 keyholder-mcp set OPENAI_API_KEY       # pede o valor sem mostrar
 ```
 
-Reinicie o Claude Code e peça ao agente. O `setup` baixa o OpenBao quando falta, e o cofre se destranca sozinho depois de reiniciar. O [tutorial do cofre pessoal](tutorials/personal.md) mostra cada passo. O resto desta página monta um cofre à mão: para uma equipe, um servidor ou um cofre que você já administra.
+Reinicie o Claude Code e peça ao agente. O `setup` instala o OpenBao sozinho no Linux, no macOS e no Windows, o cofre se destranca sozinho depois de reiniciar, e o `keyholder-mcp update` mantém o Keyholder e o OpenBao em dia. O [tutorial do cofre pessoal](tutorials/personal.md) mostra cada passo. O resto desta página monta um cofre à mão: para uma equipe, um servidor ou um cofre que você já administra.
 
 ## 1. Requisitos
 

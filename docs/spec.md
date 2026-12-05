@@ -78,11 +78,11 @@ An integration without safe late binding must state the limit instead of pretend
 3. The wrapped token reaches the server through the MCP client's environment, outside the chat.
 4. The server unwraps it and keeps the token only in memory.
 5. `keyholder_run` reads the secret and injects it into the command.
-6. The token expires; reads return 403 and the tools tell the agent to have access renewed. Expiry revokes the leases created with the token, as explicit revocation does: verified against OpenBao 2.7.1 and recorded in the [temporary access tutorial](tutorials/access.md#4-expiry-revokes-what-the-token-created): a 5-second token's 1-hour PKI lease is gone once the token expires.
+6. The token expires; reads return 403 and the tools tell the agent to have access renewed. Expiry revokes the leases created with the token, as explicit revocation does: verified against OpenBao 2.7.3 and recorded in the [temporary access tutorial](tutorials/access.md#4-expiry-revokes-what-the-token-created): a 5-second token's 1-hour PKI lease is gone once the token expires.
 
 ## 8. Proof of concept, verified
 
-Against `bao server -dev` 2.7.1, recorded and re-checked by the [tutorials](tutorials/index.md):
+Against `bao server -dev` 2.7.3, recorded and re-checked by the [tutorials](tutorials/index.md):
 
 - The destination API received the right `Authorization: Bearer` value while the agent read `[hidden:vault://my-project/dev/API_TOKEN]`.
 - No stored value and no vault token appeared in any MCP response.

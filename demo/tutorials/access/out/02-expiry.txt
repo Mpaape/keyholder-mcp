@@ -17,7 +17,7 @@ $ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_run '{"command":"curl","ar
   "kv_mount": "secret",
   "scope": "my-project",
   "sealed": false,
-  "server_version": "2.7.1",
+  "server_version": "2.7.3",
   "session_error": "token expired; renew access outside the chat",
   "token_policies": null,
   "token_renewable": false,

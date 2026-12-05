@@ -23,11 +23,13 @@ pub mod exec;
 pub mod inbox;
 pub mod local;
 pub mod mask;
+pub mod openbao;
 pub mod provider;
 pub mod refs;
 pub mod runner;
 pub mod server;
 pub mod stash;
+pub mod update;
 
 /// Compiles a pattern written in this crate. Every one is a constant that the
 /// tests exercise, so whether it compiles cannot depend on any input.

@@ -11,7 +11,7 @@ $ BAO_WRAPPING_TOKEN=<same wrapped token> khcall keyholder_status
   "kv_mount": "secret",
   "scope": "my-project",
   "sealed": true,
-  "server_version": "2.7.1",
+  "server_version": "2.7.3",
   "session_error": "unwrap token: the vault is sealed: an administrator must unseal it (bao operator unseal), then restart this server; the wrapped token was not used",
   "token_policies": null,
   "token_renewable": false,

@@ -63,11 +63,27 @@ cargo run -p kh-tutorials -- check personal
 
 | Peça | Onde | O que é |
 | --- | --- | --- |
-| OpenBao | o `bao` do PATH, ou `bin/bao` no diretório, OpenBao 2.7.1 conferido com os checksums da release | O cofre, com armazenamento integrado em `data/`, ouvindo em `127.0.0.1:18200` (outra porta livre se essa estiver ocupada) |
+| OpenBao | `bin/<versão>/bao` no diretório: a versão que o Keyholder fixa (2.7.3), baixada para Linux, macOS ou Windows e conferida com o SHA-256 escrito no Keyholder | O cofre, com armazenamento integrado em `data/`, ouvindo em `127.0.0.1:18200` (a próxima porta livre acima dela se essa estiver ocupada) |
 | `keyholder.json` | O diretório, modo 0600 | A chave de desbloqueio, um token que só administra o projeto `me`, e os comandos permitidos |
 | O token root | Lugar nenhum | Revogado no fim do `setup` |
-| O token do agente | A memória do servidor | Criado a cada início, só lê e lista `me`, dura 7 dias |
+| O token do agente | A memória do servidor | Criado a cada início, só lê e lista `me`, renovado enquanto o servidor roda, expira 7 dias depois que ele para |
 
 O diretório é `KEYHOLDER_HOME`, por padrão `~/.local/share/keyholder` (`~/Library/Application Support/keyholder` no macOS, `%LOCALAPPDATA%\keyholder` no Windows). Com `BAO_ADDR` definido, o Keyholder usa aquele cofre, como antes.
+
+## Atualizações
+
+```bash
+keyholder-mcp update
+```
+
+instala a última release do Keyholder no lugar da que você usa (conferida com o `SHA256SUMS` da release) e leva o OpenBao do cofre à versão que essa release fixa. Reinicie o Claude Code depois.
+
+Cada release do Keyholder fixa uma versão do OpenBao, com o checksum de cada arquivo escrito no código. Quando fixa uma mais nova do que a que o cofre roda, ela a instala ao lado da antiga (`bin/2.7.3/bao`) e:
+
+- `setup` e `update` param o cofre e o iniciam de novo com a nova versão na hora, depois removem o binário antigo;
+- `set`, `ls` e `rm` a instalam, e o cofre passa a rodá-la no próximo início;
+- o servidor MCP nunca baixa nada: inicia o cofre com o que está instalado, para nunca deixar um cliente esperando.
+
+Um cofre nunca volta a um OpenBao mais antigo: um Keyholder que fixa uma versão anterior mantém o binário mais novo. Um `bao` seu, indicado por `KEYHOLDER_BAO` quando o cofre foi criado, nunca é trocado; o `setup` mostra a versão dele.
 
 **O que protege, e o que não.** Suas chaves ficam fora do chat, do contexto do agente e dos arquivos dos seus projetos, e cifradas no disco. O `keyholder.json` as abre: quem usa o seu usuário na máquina consegue lê-lo, como consegue ler o seu `~/.ssh`. Não deixe um comando imprimi-lo; veja [Segurança](../security.md).

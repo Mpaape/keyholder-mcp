@@ -17,7 +17,7 @@ agent asks:   curl -H "Authorization: Bearer {{vault://my-project/dev/API_TOKEN}
 agent reads:  api says: hello, caller with header Authorization: Bearer [hidden:vault://my-project/dev/API_TOKEN]
 ```
 
-> Status: v0.8.1, all Rust, with a personal vault in one command and a browser console. Tested end to end against OpenBao 2.7.1, HashiCorp Vault 2.2.2, PostgreSQL and the real programs (curl, ssh, sudo, su, git, pass, psql, the AWS CLI); every tutorial is a real, re-checked run.
+> Status: v0.9.0, all Rust, with a personal vault in one command and a browser console. Tested end to end against OpenBao 2.7.3, HashiCorp Vault 2.2.2, PostgreSQL and the real programs (curl, ssh, sudo, su, git, pass, psql, the AWS CLI); every tutorial is a real, re-checked run.
 
 ## Tools
 
@@ -36,7 +36,7 @@ keyholder-mcp setup                    # once: a vault of your own on this machi
 keyholder-mcp set OPENAI_API_KEY       # asks the value without showing it; repeat for every key
 ```
 
-Restart Claude Code and ask the agent for what you need. It sees `{{vault://me/keys/OPENAI_API_KEY}}`, never the key. `setup` downloads [OpenBao](https://openbao.org) when it is not installed (on Linux and macOS; on Windows, [install it](https://openbao.org/docs/install/) first, and pipe the value to `set`, since its prompt there shows what you type), keeps the vault's data in your data folder (`~/.local/share/keyholder` on Linux, `~/Library/Application Support/keyholder` on macOS, `%LOCALAPPDATA%\keyholder` on Windows), and leaves it running in the background; after a restart the next agent call starts and unseals it, so there is nothing else to configure. When a key is missing, the agent asks you to run `keyholder-mcp set NAME`. `keyholder-mcp ls` lists the keys, `rm` removes one, and `keyholder-mcp console` does both in the browser. The agent may run `curl wget http gh git ssh scp rsync aws gcloud az kubectl helm docker psql mysql redis-cli`; `keyholder-mcp allow` shows that list, `allow NAME` adds one and `allow --remove NAME` takes one out. See the [personal vault tutorial](https://mpaape.github.io/keyholder-mcp/tutorials/personal/).
+Restart Claude Code and ask the agent for what you need. It sees `{{vault://me/keys/OPENAI_API_KEY}}`, never the key. `setup` installs [OpenBao](https://openbao.org) by itself (the version Keyholder pins, for Linux, macOS or Windows, checked against checksums written in Keyholder), keeps the vault's data in your data folder (`~/.local/share/keyholder` on Linux, `~/Library/Application Support/keyholder` on macOS, `%LOCALAPPDATA%\keyholder` on Windows), and leaves it running in the background; after a restart the next agent call starts and unseals it, so there is nothing else to configure. When a key is missing, the agent asks you to run `keyholder-mcp set NAME`. `keyholder-mcp ls` lists the keys, `rm` removes one, and `keyholder-mcp console` does both in the browser. The agent may run `curl wget http gh git ssh scp rsync aws gcloud az kubectl helm docker psql mysql redis-cli`; `keyholder-mcp allow` shows that list, `allow NAME` adds one and `allow --remove NAME` takes one out. `keyholder-mcp update` installs the latest Keyholder and brings OpenBao to the version it pins; the vault never goes back to an older one. On Windows, pipe the value to `set`: its prompt there shows what you type. See the [personal vault tutorial](https://mpaape.github.io/keyholder-mcp/tutorials/personal/).
 
 ### With a vault you already run
 

@@ -63,11 +63,27 @@ cargo run -p kh-tutorials -- check personal
 
 | Piece | Where | What it is |
 | --- | --- | --- |
-| OpenBao | `bao` on the PATH, or `bin/bao` in the directory, OpenBao 2.7.1 checked against the release's checksums | The vault, with integrated storage in `data/`, listening on `127.0.0.1:18200` (another free port if that one is taken) |
+| OpenBao | `bin/<version>/bao` in the directory: the version Keyholder pins (2.7.3), downloaded for Linux, macOS or Windows and checked against the SHA-256 written in Keyholder | The vault, with integrated storage in `data/`, listening on `127.0.0.1:18200` (the next free port above it if that one is taken) |
 | `keyholder.json` | The directory, mode 0600 | The unseal key, a token that manages only the `me` project, and the allowed commands |
 | The root token | Nowhere | Revoked at the end of `setup` |
-| The agent's token | The server's memory | Made at each start, reads and lists `me` only, lasts 7 days |
+| The agent's token | The server's memory | Made at each start, reads and lists `me` only, renewed while the server runs, expires 7 days after it stops |
 
 The directory is `KEYHOLDER_HOME`, by default `~/.local/share/keyholder` (`~/Library/Application Support/keyholder` on macOS, `%LOCALAPPDATA%\keyholder` on Windows). When `BAO_ADDR` is set, Keyholder uses that vault instead, as before.
+
+## Updates
+
+```bash
+keyholder-mcp update
+```
+
+installs the latest Keyholder release in place of the one you run (checked against the release's `SHA256SUMS`), then brings the vault's OpenBao to the version that release pins. Restart Claude Code afterwards.
+
+Each Keyholder release pins one OpenBao version, with the checksum of each archive written in its code. When it pins a newer one than the vault runs, it installs it next to the old one (`bin/2.7.3/bao`) and:
+
+- `setup` and `update` stop the vault and start it again with the new version at once, then remove the old binary;
+- `set`, `ls` and `rm` install it, and the vault runs it from its next start;
+- the MCP server never downloads: it starts the vault with what is installed, so a client is never kept waiting.
+
+A vault never goes back to an older OpenBao: a Keyholder that pins an older one keeps the newer binary. A `bao` of your own, named by `KEYHOLDER_BAO` when the vault was made, is never replaced; `setup` shows its version.
 
 **What it protects, and what not.** Your keys stay out of the chat, of the agent's context and of files in your projects, and are encrypted on disk. `keyholder.json` opens them: anyone with your user on the machine can read it, as they can read your `~/.ssh`. Do not let a command print it; see [Security](../security.md).

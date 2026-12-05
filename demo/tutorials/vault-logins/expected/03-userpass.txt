@@ -16,7 +16,7 @@ $ BAO_USERNAME=ana BAO_PASSWORD=<password> khcall keyholder_status keyholder_lis
   "kv_mount": "secret",
   "scope": "my-project",
   "sealed": false,
-  "server_version": "2.7.1",
+  "server_version": "2.7.3",
   "token_expire_time": "<time>",
   "token_policies": [
     "default",
@@ -45,7 +45,7 @@ $ BAO_USERNAME=ana BAO_PASSWORD=<a wrong password> khcall keyholder_status
   "kv_mount": "secret",
   "scope": "my-project",
   "sealed": false,
-  "server_version": "2.7.1",
+  "server_version": "2.7.3",
   "session_error": "log in (userpass): the vault refused the credentials",
   "token_policies": null,
   "token_renewable": false,

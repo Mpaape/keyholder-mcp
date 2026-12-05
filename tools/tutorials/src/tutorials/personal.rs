@@ -55,13 +55,28 @@ fn setup(t: &mut Ctx) -> Result<()> {
     t.unset_env("BAO_ADDR");
     let home = t.work().join("keyholder-home");
     t.set_env("KEYHOLDER_HOME", &home);
+    // The `bao` the tutorials run goes where `setup` would download the
+    // pinned release, so the run neither downloads nor depends on the network.
+    let bao = std::env::var_os("PATH")
+        .and_then(|path| {
+            std::env::split_paths(&path)
+                .map(|dir| dir.join("bao"))
+                .find(|p| p.is_file())
+        })
+        .ok_or("no bao on the PATH")?;
+    let dest = home.join("bin").join(PINNED).join("bao");
+    std::fs::create_dir_all(dest.parent().unwrap_or(&home))?;
+    std::fs::copy(&bao, &dest)?;
     t.echo_server()
 }
+
+/// The OpenBao the personal vault pins; CI's tutorials run the same one.
+const PINNED: &str = "2.7.3";
 
 fn create(t: &mut Ctx) -> Result<()> {
     t.step("One command makes the vault")?;
     t.note(
-        "`setup` uses the `bao` on the PATH (or downloads OpenBao and checks its checksum), starts it with its data in Keyholder's directory, initializes it with one unseal key, makes a token that only manages the `me` project, and revokes the root token. Without `--no-client` it also registers the server in Claude Code and Codex when they are installed.",
+        "`setup` installs the OpenBao version Keyholder pins (downloaded and checked against the checksums written in Keyholder; here it is already in place), starts it with its data in Keyholder's directory, initializes it with one unseal key, makes a token that only manages the `me` project, and revokes the root token. Without `--no-client` it also registers the server in Claude Code and Codex when they are installed.",
     )?;
     t.show(&["keyholder-mcp", "setup", "--no-client"])?;
     let mode = file_mode(&t.work().join("keyholder-home/keyholder.json"));

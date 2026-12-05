@@ -7,7 +7,7 @@ $ BAO_WRAPPING_TOKEN=<wrapped token> khcall keyholder_status
   "kv_mount": "secret",
   "scope": "my-project",
   "sealed": false,
-  "server_version": "2.7.1",
+  "server_version": "2.7.3",
   "token_expire_time": "<time>",
   "token_policies": [
     "default",
@@ -25,7 +25,7 @@ $ BAO_WRAPPING_TOKEN=<same wrapped token> khcall keyholder_status
   "kv_mount": "secret",
   "scope": "my-project",
   "sealed": false,
-  "server_version": "2.7.1",
+  "server_version": "2.7.3",
   "session_error": "unwrap token: vault returned HTTP 400 (already used or expired?)",
   "token_policies": null,
   "token_renewable": false,

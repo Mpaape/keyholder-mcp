@@ -10,8 +10,9 @@
 //! ```
 //!
 //! `setup` puts a real OpenBao in a directory of its own (`KEYHOLDER_HOME`,
-//! by default `~/.local/share/keyholder`): it uses the `bao` on the PATH or
-//! downloads a pinned release and checks its checksum, initializes it with
+//! by default `~/.local/share/keyholder`): it downloads the pinned OpenBao
+//! release and checks it (see `openbao`), or uses the `bao` that
+//! `KEYHOLDER_BAO` names, initializes it with
 //! one unseal key, makes an admin token limited to the `me` project, revokes
 //! the root token and saves what it needs in `keyholder.json` (mode 0600).
 //!
@@ -19,6 +20,12 @@
 //! configured (`BAO_ADDR` unset), they use this vault: they start it when
 //! it is not running, unseal it when it is sealed (after a reboot), and the
 //! server gets a token that only reads the project. Nothing is asked again.
+//!
+//! When a new Keyholder pins a newer OpenBao, the commands of this module
+//! install it and the vault runs it from its next start; `setup` (and
+//! `update`) restart a running vault with it at once. A vault never goes
+//! back to an older version, and a `bao` of the person's own is never
+//! replaced.
 
 use std::io::{BufRead, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -31,10 +38,9 @@ use serde_json::{Value, json};
 
 use crate::bao::{self, Store};
 use crate::error::{Error, Result};
+use crate::openbao;
 use crate::refs;
 
-/// The OpenBao release `setup` downloads when there is no `bao` on the PATH.
-pub const BAO_VERSION: &str = "2.7.1";
 /// The project of the personal vault: references are `vault://me/...`.
 pub const SCOPE: &str = "me";
 /// The group a value goes to when its name has none.
@@ -42,6 +48,8 @@ pub const GROUP: &str = "keys";
 /// The port tried first; another free one is taken when it is in use.
 pub const PORT: u16 = 18200;
 const FILE: &str = "keyholder.json";
+/// Where the running vault writes its process id, to stop it for an upgrade.
+const PID_FILE: &str = "bao.pid";
 const MOUNT: &str = "secret";
 const ADMIN_POLICY: &str = "keyholder-admin";
 /// How long the agent's token lasts; the server makes a new one at each start.
@@ -86,6 +94,9 @@ const USAGE: &str = "usage: keyholder-mcp setup [--no-client]
 pub struct Saved {
     pub addr: String,
     pub bao: PathBuf,
+    /// The version of `bao`; empty in files of Keyholder 0.8.0.
+    #[serde(default)]
+    pub bao_version: String,
     pub unseal_key: String,
     pub admin_token: String,
     pub scope: String,
@@ -175,6 +186,7 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
 pub fn server_config(dir: &Path, port: u16) -> String {
     // HCL strings take forward slashes on every system.
     let data = dir.join("data").to_string_lossy().replace('\\', "/");
+    let pid = dir.join(PID_FILE).to_string_lossy().replace('\\', "/");
     let cluster = port.saturating_add(1);
     format!(
         "# Written by keyholder-mcp setup.\n\
@@ -183,7 +195,8 @@ pub fn server_config(dir: &Path, port: u16) -> String {
          api_addr      = \"http://127.0.0.1:{port}\"\n\
          cluster_addr  = \"https://127.0.0.1:{cluster}\"\n\
          disable_mlock = true\n\
-         ui            = true\n"
+         ui            = true\n\
+         pid_file      = \"{pid}\"\n"
     )
 }
 
@@ -318,7 +331,17 @@ fn spawn(bao: &Path, dir: &Path) -> Result<std::process::Child> {
     // Only what the vault needs from the environment: none of the person's
     // credentials.
     cmd.env_clear();
-    for name in ["PATH", "HOME", "TMPDIR", "SYSTEMROOT", "TEMP", "TMP"] {
+    for name in [
+        "PATH",
+        "HOME",
+        "TMPDIR",
+        "SYSTEMROOT",
+        "TEMP",
+        "TMP",
+        "USERPROFILE",
+        "LOCALAPPDATA",
+        "APPDATA",
+    ] {
         if let Some(v) = std::env::var_os(name) {
             cmd.env(name, v);
         }
@@ -362,13 +385,23 @@ async fn wait_up(api: &Api) -> Result<(bool, bool)> {
     }
 }
 
-/// Makes sure the vault runs and is unsealed: starts it, unseals it.
-pub async fn ensure_running(saved: &Saved) -> Result<()> {
+/// Makes sure the vault runs and is unsealed: starts it, unseals it. With
+/// `install`, a missing or outdated OpenBao of Keyholder's is installed
+/// first; without it (the MCP server's start, which must be quick) the one
+/// already there is used.
+pub async fn ensure_running(saved: &Saved, install: bool) -> Result<()> {
     let dir = home().ok_or_else(|| Error::other("no home directory for the personal vault"))?;
     let api = Api::new(&saved.addr)?;
     let (_, sealed) = match api.state().await {
         Ok(st) => st,
         Err(_) => {
+            let mut saved = saved.clone();
+            binary(&dir, &mut saved, install).await?;
+            // Written again at each start: a vault made by an older Keyholder
+            // gets the current settings (its pid file).
+            let port = port_of(&saved.addr)?;
+            std::fs::write(dir.join("bao.hcl"), server_config(&dir, port))
+                .map_err(|e| Error::other(format!("write bao.hcl: {e}")))?;
             spawn(&saved.bao, &dir)?;
             wait_up(&api).await?
         }
@@ -379,9 +412,173 @@ pub async fn ensure_running(saved: &Saved) -> Result<()> {
     api.wait_active().await
 }
 
+/// The port in the vault's address.
+fn port_of(addr: &str) -> Result<u16> {
+    addr.rsplit(':')
+        .next()
+        .and_then(|p| p.trim_end_matches('/').parse().ok())
+        .ok_or_else(|| Error::other(format!("no port in {addr}")))
+}
+
+/// The version of the saved binary, as far as it is known.
+fn saved_version(dir: &Path, saved: &Saved) -> String {
+    if !saved.bao_version.is_empty() {
+        return saved.bao_version.clone();
+    }
+    if saved.bao == dir.join("bin").join(openbao::EXE) {
+        return openbao::FIRST.to_owned();
+    }
+    openbao::version_of(&saved.bao).unwrap_or_default()
+}
+
+/// Picks the binary to start the vault with, and saves the choice when it
+/// changes. Keyholder's own OpenBao is replaced by the pinned version when
+/// it is older or missing (installed when `install`, or used when already
+/// there); a `bao` of the person's own is kept, and a vault whose data a
+/// newer version wrote never starts with an older one.
+async fn binary(dir: &Path, saved: &mut Saved, install: bool) -> Result<()> {
+    let current = saved_version(dir, saved);
+    let exists = saved.bao.is_file();
+    if exists && (!openbao::managed(dir, &saved.bao) || !openbao::newer(openbao::VERSION, &current))
+    {
+        return Ok(());
+    }
+    if !exists && openbao::newer(&current, openbao::VERSION) {
+        return Err(Error::other(format!(
+            "{} (OpenBao {current}) is gone, and this Keyholder pins the older {}: install OpenBao {current} there again, or update Keyholder",
+            saved.bao.display(),
+            openbao::VERSION
+        )));
+    }
+    if install || openbao::path(dir).is_file() {
+        saved.bao = openbao::install(dir).await?;
+        saved.bao_version = openbao::VERSION.to_owned();
+        save(dir, saved)?;
+        return Ok(());
+    }
+    if exists {
+        return Ok(());
+    }
+    Err(Error::other(format!(
+        "OpenBao is not at {}: run `keyholder-mcp setup` to install it",
+        saved.bao.display()
+    )))
+}
+
+/// The version the running vault reports.
+async fn running_version(api: &Api) -> Option<String> {
+    let st = api
+        .call(Method::GET, "sys/seal-status", None, None)
+        .await
+        .ok()?;
+    st["version"]
+        .as_str()
+        .map(|v| v.split(['+', '-']).next().unwrap_or(v).to_owned())
+}
+
+/// Stops the running vault through its pid file; `false` when it has none
+/// (a vault started by Keyholder 0.8.0 or 0.8.1).
+async fn stop(dir: &Path, api: &Api) -> Result<bool> {
+    let Ok(text) = std::fs::read_to_string(dir.join(PID_FILE)) else {
+        return Ok(false);
+    };
+    let Ok(pid) = text.trim().parse::<u32>() else {
+        return Ok(false);
+    };
+    #[cfg(unix)]
+    {
+        let pid = libc::pid_t::try_from(pid).map_err(|e| Error::other(e.to_string()))?;
+        // SAFETY: a signal to the process the vault's own pid file names.
+        if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
+            return Ok(false);
+        }
+    }
+    #[cfg(windows)]
+    {
+        let killed = Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !killed {
+            return Ok(false);
+        }
+    }
+    let deadline = tokio::time::Instant::now() + WAIT;
+    while api.state().await.is_ok() {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(Error::other("the vault did not stop for the upgrade"));
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    // Integrated storage lets go of its files a moment after the port.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    Ok(true)
+}
+
+/// Moves a running vault of Keyholder's OpenBao to the pinned version:
+/// installs it, stops the vault and starts it again with it. Prints what
+/// runs.
+async fn upgrade(dir: &Path, saved: &mut Saved) -> Result<()> {
+    let api = Api::new(&saved.addr)?;
+    let running = running_version(&api).await.unwrap_or_default();
+    let ours = openbao::managed(dir, &saved.bao);
+    if !ours {
+        println!(
+            "OpenBao:        {running} ({}, yours: Keyholder does not update it)",
+            saved.bao.display()
+        );
+        return Ok(());
+    }
+    if !openbao::newer(openbao::VERSION, &running) {
+        println!("OpenBao:        {running}");
+        if saved.bao == openbao::path(dir) {
+            prune(dir);
+        }
+        return Ok(());
+    }
+    binary(dir, saved, true).await?;
+    if saved.bao != openbao::path(dir) {
+        println!("OpenBao:        {running}");
+        return Ok(());
+    }
+    if !stop(dir, &api).await? {
+        println!(
+            "OpenBao:        {running} running; {} installed, used from the vault's next start",
+            openbao::VERSION
+        );
+        return Ok(());
+    }
+    ensure_running(saved, false).await?;
+    let now = running_version(&api).await.unwrap_or_default();
+    println!("OpenBao:        {running} -> {now}");
+    Ok(())
+}
+
+/// Removes the OpenBao binaries of Keyholder's that the vault no longer
+/// runs: every version but the pinned one.
+fn prune(dir: &Path) {
+    let bin = dir.join("bin");
+    let Ok(entries) = std::fs::read_dir(&bin) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path == bin.join(openbao::VERSION) {
+            continue;
+        }
+        let _ = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+    }
+}
+
 /// The person's own session with the personal vault: writes the project.
 pub async fn admin(saved: &Saved) -> Result<Store> {
-    ensure_running(saved).await?;
+    ensure_running(saved, true).await?;
     let cfg = bao::Config {
         addr: saved.addr.clone(),
         token: Some(saved.admin_token.clone()),
@@ -393,7 +590,7 @@ pub async fn admin(saved: &Saved) -> Result<Store> {
 /// The vault settings of the MCP server: a new token that only reads the
 /// project, made with the admin token, which stays in this function.
 pub async fn agent_config(saved: &Saved) -> Result<bao::Config> {
-    ensure_running(saved).await?;
+    ensure_running(saved, false).await?;
     let api = Api::new(&saved.addr)?;
     let created = api
         .call(
@@ -483,14 +680,15 @@ async fn setup(args: &[String]) -> Result<()> {
         }
     }
     let dir = home().ok_or_else(|| Error::other("set KEYHOLDER_HOME: no home directory"))?;
-    let saved = match load()? {
+    let mut saved = match load()? {
         Some(saved) => {
-            ensure_running(&saved).await?;
+            ensure_running(&saved, true).await?;
             println!("Personal vault: {} (running)", saved.addr);
-            saved
+            loaded()?
         }
         None => create(&dir).await?,
     };
+    upgrade(&dir, &mut saved).await?;
     println!("Directory:      {}", dir.display());
     println!("Project:        {}", saved.scope);
     println!("Allowed:        {}", saved.allow.join(" "));
@@ -570,6 +768,11 @@ async fn initialize(dir: &Path, bao: PathBuf, addr: &str) -> Result<Saved> {
         .to_owned();
     let mut saved = Saved {
         addr: addr.to_owned(),
+        bao_version: if bao == openbao::path(dir) {
+            openbao::VERSION.to_owned()
+        } else {
+            openbao::version_of(&bao).unwrap_or_default()
+        },
         bao,
         unseal_key,
         admin_token: String::new(),
@@ -646,109 +849,20 @@ fn free_port() -> u16 {
         .unwrap_or(PORT)
 }
 
-/// `bao` on the PATH, or the pinned release downloaded into the directory.
+/// The `bao` of a new vault: the one `KEYHOLDER_BAO` names, or the pinned
+/// release, downloaded and checked.
 async fn find_bao(dir: &Path) -> Result<PathBuf> {
-    let exe = if cfg!(windows) { "bao.exe" } else { "bao" };
-    let local = dir.join("bin").join(exe);
-    if local.is_file() {
-        return Ok(local);
+    if let Some(own) = std::env::var_os("KEYHOLDER_BAO").filter(|v| !v.is_empty()) {
+        let own = PathBuf::from(own);
+        if own.is_file() {
+            return Ok(own);
+        }
+        let found = std::env::var_os("PATH")
+            .and_then(|p| crate::runner::look_path(&own.to_string_lossy(), &p));
+        return found
+            .ok_or_else(|| Error::other(format!("KEYHOLDER_BAO: {} not found", own.display())));
     }
-    if let Some(path) = std::env::var_os("PATH")
-        && let Some(found) = crate::runner::look_path("bao", &path)
-    {
-        return Ok(found);
-    }
-    download_bao(&local).await?;
-    Ok(local)
-}
-
-/// The release archive for this system, as OpenBao names it.
-fn asset() -> Result<String> {
-    let os = match std::env::consts::OS {
-        "linux" => "linux",
-        "macos" => "darwin",
-        other => {
-            return Err(Error::other(format!(
-                "no automatic download of OpenBao for {other}: install bao (https://openbao.org/downloads/) and run setup again"
-            )));
-        }
-    };
-    let arch = match std::env::consts::ARCH {
-        "x86_64" => "amd64",
-        "aarch64" => "arm64",
-        other => {
-            return Err(Error::other(format!(
-                "no OpenBao release for {other}: install bao and run setup again"
-            )));
-        }
-    };
-    Ok(format!("openbao_{BAO_VERSION}_{os}_{arch}.tar.gz"))
-}
-
-async fn download_bao(dest: &Path) -> Result<()> {
-    use sha2::Digest;
-    let name = asset()?;
-    let base = format!("https://github.com/openbao/openbao/releases/download/v{BAO_VERSION}");
-    println!("Downloading OpenBao {BAO_VERSION} ({name})...");
-    let get = |url: String| async move {
-        let resp = reqwest::get(&url)
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(|e| Error::other(format!("download {url}: {e}")))?;
-        resp.bytes()
-            .await
-            .map_err(|e| Error::other(format!("download {url}: {e}")))
-    };
-    let sums = get(format!("{base}/checksums.txt")).await?;
-    let want = String::from_utf8_lossy(&sums)
-        .lines()
-        .find_map(|line| {
-            let (sum, file) = line.split_once(char::is_whitespace)?;
-            (file.trim().trim_start_matches('*') == name).then(|| sum.to_ascii_lowercase())
-        })
-        .ok_or_else(|| Error::other(format!("{name} is not in the release's checksums")))?;
-    let archive = get(format!("{base}/{name}")).await?;
-    let got: String = sha2::Sha256::digest(&archive)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    if got != want {
-        return Err(Error::other(format!(
-            "{name}: checksum does not match the release's"
-        )));
-    }
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(&archive[..]));
-    let entries = tar
-        .entries()
-        .map_err(|e| Error::other(format!("read {name}: {e}")))?;
-    for entry in entries {
-        let mut entry = entry.map_err(|e| Error::other(format!("read {name}: {e}")))?;
-        let is_bao = entry
-            .path()
-            .ok()
-            .is_some_and(|p| p.file_name().is_some_and(|f| f == "bao"));
-        if !is_bao {
-            continue;
-        }
-        let mut bytes = Vec::new();
-        entry
-            .read_to_end(&mut bytes)
-            .map_err(|e| Error::other(format!("read {name}: {e}")))?;
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| Error::other(format!("create {}: {e}", parent.display())))?;
-        }
-        std::fs::write(dest, &bytes)
-            .map_err(|e| Error::other(format!("write {}: {e}", dest.display())))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(dest, std::fs::Permissions::from_mode(0o755))
-                .map_err(|e| Error::other(format!("chmod {}: {e}", dest.display())))?;
-        }
-        return Ok(());
-    }
-    Err(Error::other(format!("{name} has no bao binary")))
+    openbao::install(dir).await
 }
 
 /// Registers the server in the clients found on this machine, and prints
@@ -1038,6 +1152,7 @@ mod tests {
         let saved = Saved {
             addr: "http://127.0.0.1:1".into(),
             bao: PathBuf::from("bao"),
+            bao_version: openbao::VERSION.into(),
             unseal_key: "fake".into(),
             admin_token: "fake".into(),
             scope: "me".into(),
