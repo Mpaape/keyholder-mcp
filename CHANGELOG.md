@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 - 2026-12-04
+
+### Added
+
+- A personal vault in one command. `keyholder-mcp setup` makes a real OpenBao on the machine (the `bao` on the PATH, or OpenBao 2.7.1 downloaded and checked against the release's checksums), with its data in `KEYHOLDER_HOME` (by default `~/.local/share/keyholder`), one unseal key, a token that manages only the `me` project and the root token revoked; it registers the server in Claude Code and Codex when they are installed. `keyholder-mcp set NAME` keeps a value (asked without echo, or read from a pipe, never an argument), `ls` lists the references, `rm` removes one, `allow` shows or extends the allowed commands.
+- With `BAO_ADDR` unset and a personal vault set up, the MCP server, `exec` and the console use it with no other setting: they start the vault when it is not running, unseal it after a restart, and the server works with a token that only reads `me`. A default list of allowed commands (clients of services, no interpreter) applies when `KEYHOLDER_ALLOW` is unset.
+- Personal vault tutorial (EN and pt-BR), run in CI: setup, two API keys kept, the agent using one masked with no vault settings, and a restart that asks nothing.
+
 ## 0.7.0 - 2026-12-04
 
 ### Changed

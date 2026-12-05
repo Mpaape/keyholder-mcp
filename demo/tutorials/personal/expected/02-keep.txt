@@ -1,0 +1,16 @@
+# Keep API keys
+
+The value is asked without echo, or read from a pipe as here; it is never an argument, which would stay in the shell's history. A name alone goes to the `keys` group; `work/STRIPE_KEY` goes to `work`.
+
+$ keyholder-mcp set OPENAI_API_KEY      # the value is typed, not shown
+Kept. The agent uses: {{vault://me/keys/OPENAI_API_KEY}}
+exit_code=0
+
+$ keyholder-mcp set work/STRIPE_KEY     # the value is typed, not shown
+Kept. The agent uses: {{vault://me/work/STRIPE_KEY}}
+exit_code=0
+
+$ keyholder-mcp ls
+{{vault://me/keys/OPENAI_API_KEY}}
+{{vault://me/work/STRIPE_KEY}}
+exit_code=0

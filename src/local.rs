@@ -1,0 +1,974 @@
+//! A personal vault on this machine, run and unlocked by Keyholder itself.
+//!
+//! ```text
+//! keyholder-mcp setup              create the vault, register the MCP server
+//! keyholder-mcp set NAME           keep a value (asked without echo, or from a pipe)
+//! keyholder-mcp ls                 the references, never the values
+//! keyholder-mcp rm NAME            remove a value
+//! keyholder-mcp allow [CMD...]     show or extend the commands the agent may run
+//! keyholder-mcp allow --remove CMD
+//! ```
+//!
+//! `setup` puts a real OpenBao in a directory of its own (`KEYHOLDER_HOME`,
+//! by default `~/.local/share/keyholder`): it uses the `bao` on the PATH or
+//! downloads a pinned release and checks its checksum, initializes it with
+//! one unseal key, makes an admin token limited to the `me` project, revokes
+//! the root token and saves what it needs in `keyholder.json` (mode 0600).
+//!
+//! When the MCP server, `exec` or the console start with no vault
+//! configured (`BAO_ADDR` unset), they use this vault: they start it when
+//! it is not running, unseal it when it is sealed (after a reboot), and the
+//! server gets a token that only reads the project. Nothing is asked again.
+
+use std::io::{BufRead, IsTerminal, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use reqwest::Method;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::bao::{self, Store};
+use crate::error::{Error, Result};
+use crate::refs;
+
+/// The OpenBao release `setup` downloads when there is no `bao` on the PATH.
+pub const BAO_VERSION: &str = "2.7.1";
+/// The project of the personal vault: references are `vault://me/...`.
+pub const SCOPE: &str = "me";
+/// The group a value goes to when its name has none.
+pub const GROUP: &str = "keys";
+/// The port tried first; another free one is taken when it is in use.
+pub const PORT: u16 = 18200;
+const FILE: &str = "keyholder.json";
+const MOUNT: &str = "secret";
+const ADMIN_POLICY: &str = "keyholder-admin";
+/// How long the agent's token lasts; the server makes a new one at each start.
+const AGENT_TTL: &str = "168h";
+/// How long the admin token lasts: the token method's maximum is raised to it.
+const ADMIN_TTL: &str = "87600h";
+
+/// Commands the agent may run from the start: clients of services, no
+/// interpreter that could print a value in another form.
+pub const DEFAULT_ALLOW: &[&str] = &[
+    "curl",
+    "wget",
+    "http",
+    "gh",
+    "git",
+    "ssh",
+    "scp",
+    "rsync",
+    "aws",
+    "gcloud",
+    "az",
+    "kubectl",
+    "helm",
+    "docker",
+    "psql",
+    "mysql",
+    "redis-cli",
+];
+
+const USAGE: &str = "usage: keyholder-mcp setup [--no-client]
+       keyholder-mcp set [GROUP/]NAME      (the value is asked, or read from a pipe)
+       keyholder-mcp ls
+       keyholder-mcp rm [GROUP/]NAME
+       keyholder-mcp allow [CMD...] | allow --remove CMD...";
+
+/// What `setup` saved. The file is the key to the vault: mode 0600.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Saved {
+    pub addr: String,
+    pub bao: PathBuf,
+    pub unseal_key: String,
+    pub admin_token: String,
+    pub scope: String,
+    pub allow: Vec<String>,
+}
+
+/// The vault's directory: `KEYHOLDER_HOME`, or the system's data directory.
+pub fn home() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("KEYHOLDER_HOME").filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    if cfg!(windows) {
+        return std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("keyholder"));
+    }
+    let home = std::env::var_os("HOME")
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from);
+    if cfg!(target_os = "macos") {
+        return home.map(|h| h.join("Library/Application Support/keyholder"));
+    }
+    std::env::var_os("XDG_DATA_HOME")
+        .filter(|d| !d.is_empty())
+        .map(|d| PathBuf::from(d).join("keyholder"))
+        .or_else(|| home.map(|h| h.join(".local/share/keyholder")))
+}
+
+/// Whether the server should use the personal vault: no vault configured
+/// in the environment, and a vault set up on this machine.
+pub fn wanted() -> Option<Saved> {
+    let configured = ["BAO_ADDR", "VAULT_ADDR"]
+        .iter()
+        .any(|name| std::env::var(name).is_ok_and(|v| !v.trim().is_empty()));
+    if configured {
+        return None;
+    }
+    load().ok().flatten()
+}
+
+/// Reads `keyholder.json`; `None` when the vault was never set up.
+pub fn load() -> Result<Option<Saved>> {
+    let Some(dir) = home() else { return Ok(None) };
+    let path = dir.join(FILE);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map(Some)
+            .map_err(|e| Error::other(format!("{}: {e}", path.display()))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(Error::other(format!("{}: {e}", path.display()))),
+    }
+}
+
+fn save(dir: &Path, saved: &Saved) -> Result<()> {
+    let path = dir.join(FILE);
+    let text = serde_json::to_string_pretty(saved).map_err(|e| Error::other(e.to_string()))?;
+    write_private(&path, text.as_bytes())
+}
+
+/// Writes a file only its owner can read.
+fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+    let fail = |e: std::io::Error| Error::other(format!("write {}: {e}", path.display()));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(path).map_err(fail)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))
+            .map_err(fail)?;
+    }
+    file.write_all(bytes).map_err(fail)
+}
+
+/// The server's configuration file for OpenBao: integrated storage in the
+/// directory, HTTP on the loopback only, and the next port for the
+/// storage's own cluster traffic.
+pub fn server_config(dir: &Path, port: u16) -> String {
+    // HCL strings take forward slashes on every system.
+    let data = dir.join("data").to_string_lossy().replace('\\', "/");
+    let cluster = port.saturating_add(1);
+    format!(
+        "# Written by keyholder-mcp setup.\n\
+         storage \"raft\" {{\n  path    = \"{data}\"\n  node_id = \"keyholder\"\n}}\n\
+         listener \"tcp\" {{\n  address         = \"127.0.0.1:{port}\"\n  cluster_address = \"127.0.0.1:{cluster}\"\n  tls_disable     = true\n}}\n\
+         api_addr      = \"http://127.0.0.1:{port}\"\n\
+         cluster_addr  = \"https://127.0.0.1:{cluster}\"\n\
+         disable_mlock = true\n\
+         ui            = true\n"
+    )
+}
+
+fn admin_policy(scope: &str) -> String {
+    format!(
+        "# Written by keyholder-mcp setup: the person's own token.\n\
+         path \"{MOUNT}/data/{scope}/*\" {{ capabilities = [\"create\", \"read\", \"update\", \"delete\"] }}\n\
+         path \"{MOUNT}/metadata/{scope}\" {{ capabilities = [\"list\"] }}\n\
+         path \"{MOUNT}/metadata/{scope}/*\" {{ capabilities = [\"list\", \"read\", \"delete\"] }}\n\
+         path \"sys/policies/acl/{scope}-read\" {{ capabilities = [\"create\", \"update\", \"read\"] }}\n\
+         path \"auth/token/create-orphan\" {{ capabilities = [\"create\", \"update\", \"sudo\"] }}\n"
+    )
+}
+
+/// Talks to the vault's HTTP API on the loopback.
+struct Api {
+    http: reqwest::Client,
+    addr: String,
+}
+
+impl Api {
+    fn new(addr: &str) -> Result<Self> {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(10))
+            .build()
+            .map_err(|e| Error::other(format!("HTTP client: {e}")))?;
+        Ok(Self {
+            http,
+            addr: addr.trim_end_matches('/').to_owned(),
+        })
+    }
+
+    async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        token: Option<&str>,
+        body: Option<Value>,
+    ) -> Result<Value> {
+        let mut req = self
+            .http
+            .request(method, format!("{}/v1/{path}", self.addr));
+        if let Some(token) = token {
+            req = req.header("X-Vault-Token", token);
+        }
+        if let Some(body) = body {
+            req = req.json(&body);
+        }
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| Error::other(format!("cannot reach the vault at {}: {e}", self.addr)))?;
+        let status = resp.status().as_u16();
+        let text = resp.text().await.unwrap_or_default();
+        if status >= 400 {
+            // The errors of these calls name no value.
+            let why = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|v| v["errors"].as_array().cloned())
+                .map(|errs| {
+                    errs.iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                })
+                .unwrap_or_default();
+            return Err(Error::other(format!("{path}: HTTP {status} {why}")));
+        }
+        Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    /// `(initialized, sealed)`, or an error when nothing answers.
+    async fn state(&self) -> Result<(bool, bool)> {
+        let st = self
+            .call(Method::GET, "sys/seal-status", None, None)
+            .await?;
+        Ok((
+            st["initialized"].as_bool().unwrap_or(false),
+            st["sealed"].as_bool().unwrap_or(true),
+        ))
+    }
+
+    /// Waits until the unsealed node serves requests: integrated storage
+    /// elects itself leader a moment after the unseal.
+    async fn wait_active(&self) -> Result<()> {
+        for _ in 0..75 {
+            let resp = self
+                .http
+                .get(format!("{}/v1/sys/health", self.addr))
+                .send()
+                .await;
+            if resp.is_ok_and(|r| r.status().as_u16() == 200) {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        Err(Error::other(
+            "the personal vault did not become active; see bao.log",
+        ))
+    }
+
+    async fn unseal(&self, key: &str) -> Result<()> {
+        let st = self
+            .call(Method::PUT, "sys/unseal", None, Some(json!({ "key": key })))
+            .await?;
+        if st["sealed"].as_bool() == Some(false) {
+            Ok(())
+        } else {
+            Err(Error::other("the vault did not unseal with the saved key"))
+        }
+    }
+}
+
+/// Starts the vault in the background, detached from this process, so it
+/// outlives the server and the terminal.
+fn spawn(bao: &Path, dir: &Path) -> Result<std::process::Child> {
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("bao.log"))
+        .map_err(|e| Error::other(format!("open bao.log: {e}")))?;
+    let err = log
+        .try_clone()
+        .map_err(|e| Error::other(format!("open bao.log: {e}")))?;
+    let mut cmd = Command::new(bao);
+    cmd.arg("server")
+        .arg(format!("-config={}", dir.join("bao.hcl").display()))
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(log)
+        .stderr(err);
+    // Only what the vault needs from the environment: none of the person's
+    // credentials.
+    cmd.env_clear();
+    for name in ["PATH", "HOME", "TMPDIR", "SYSTEMROOT", "TEMP", "TMP"] {
+        if let Some(v) = std::env::var_os(name) {
+            cmd.env(name, v);
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setsid is async-signal-safe and touches no memory of the
+        // parent; a new session keeps the vault alive when the client that
+        // started the server ends its process group.
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    }
+    cmd.spawn()
+        .map_err(|e| Error::other(format!("start {}: {e}", bao.display())))
+}
+
+/// Waits until the vault answers, at most `limit`.
+async fn wait_up(api: &Api, limit: Duration) -> Result<(bool, bool)> {
+    let step = Duration::from_millis(200);
+    let mut waited = Duration::ZERO;
+    loop {
+        match api.state().await {
+            Ok(st) => return Ok(st),
+            Err(e) if waited >= limit => {
+                return Err(e.context("the personal vault did not start; see bao.log"));
+            }
+            Err(_) => {}
+        }
+        tokio::time::sleep(step).await;
+        waited += step;
+    }
+}
+
+/// Makes sure the vault runs and is unsealed: starts it, unseals it.
+pub async fn ensure_running(saved: &Saved) -> Result<()> {
+    let dir = home().ok_or_else(|| Error::other("no home directory for the personal vault"))?;
+    let api = Api::new(&saved.addr)?;
+    let (_, sealed) = match api.state().await {
+        Ok(st) => st,
+        Err(_) => {
+            spawn(&saved.bao, &dir)?;
+            wait_up(&api, Duration::from_secs(15)).await?
+        }
+    };
+    if sealed {
+        api.unseal(&saved.unseal_key).await?;
+    }
+    api.wait_active().await
+}
+
+/// The person's own session with the personal vault: writes the project.
+pub async fn admin(saved: &Saved) -> Result<Store> {
+    ensure_running(saved).await?;
+    let cfg = bao::Config {
+        addr: saved.addr.clone(),
+        token: Some(saved.admin_token.clone()),
+        ..bao::Config::default()
+    };
+    Store::open(&cfg, MOUNT, &saved.scope).await
+}
+
+/// The vault settings of the MCP server: a new token that only reads the
+/// project, made with the admin token, which stays in this function.
+pub async fn agent_config(saved: &Saved) -> Result<bao::Config> {
+    ensure_running(saved).await?;
+    let api = Api::new(&saved.addr)?;
+    let created = api
+        .call(
+            Method::POST,
+            "auth/token/create-orphan",
+            Some(&saved.admin_token),
+            Some(json!({
+                "policies": [format!("{}-read", saved.scope)],
+                "ttl": AGENT_TTL,
+                "display_name": "keyholder-agent",
+            })),
+        )
+        .await
+        .map_err(|e| e.context("make the agent's token"))?;
+    let token = created["auth"]["client_token"]
+        .as_str()
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| Error::other("the vault did not return the agent's token"))?;
+    Ok(bao::Config {
+        addr: saved.addr.clone(),
+        token: Some(token.to_owned()),
+        ..bao::Config::default()
+    })
+}
+
+/// Runs `setup`, `set`, `ls`, `rm` or `allow`.
+pub async fn run(command: &str, args: &[String]) -> i32 {
+    let done = match command {
+        "setup" => setup(args).await,
+        "set" => set(args).await,
+        "ls" | "list" => list(args).await,
+        "rm" | "remove" => remove(args).await,
+        "allow" => allow(args),
+        _ => Err(Error::other(USAGE)),
+    };
+    match done {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("keyholder-mcp {command}: {e}");
+            1
+        }
+    }
+}
+
+fn need_setup() -> Error {
+    Error::other("no personal vault yet: run `keyholder-mcp setup` first")
+}
+
+fn loaded() -> Result<Saved> {
+    load()?.ok_or_else(need_setup)
+}
+
+/// `GROUP/NAME` or `NAME`: the secret's path in the project and the field.
+fn split_name(name: &str, scope: &str) -> Result<(String, String)> {
+    let name = name.trim().trim_matches('/');
+    let (group, key) = name.rsplit_once('/').unwrap_or((GROUP, name));
+    refs::valid_key(key)?;
+    let path = format!("{scope}/{group}");
+    refs::valid_path(&path)?;
+    Ok((path, key.to_owned()))
+}
+
+async fn setup(args: &[String]) -> Result<()> {
+    let mut client = true;
+    for arg in args {
+        match arg.as_str() {
+            "--no-client" => client = false,
+            _ => return Err(Error::other(USAGE)),
+        }
+    }
+    let dir = home().ok_or_else(|| Error::other("set KEYHOLDER_HOME: no home directory"))?;
+    let saved = match load()? {
+        Some(saved) => {
+            ensure_running(&saved).await?;
+            println!("Personal vault: {} (running)", saved.addr);
+            saved
+        }
+        None => create(&dir).await?,
+    };
+    println!("Directory:      {}", dir.display());
+    println!("Project:        {}", saved.scope);
+    println!("Allowed:        {}", saved.allow.join(" "));
+    if client {
+        register();
+    }
+    println!();
+    println!("Keep a value:   keyholder-mcp set OPENAI_API_KEY");
+    println!(
+        "The agent uses: {{{{vault://{}/{GROUP}/OPENAI_API_KEY}}}}",
+        saved.scope
+    );
+    Ok(())
+}
+
+async fn create(dir: &Path) -> Result<Saved> {
+    std::fs::create_dir_all(dir.join("data"))
+        .map_err(|e| Error::other(format!("create {}: {e}", dir.display())))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let bao = find_bao(dir).await?;
+    let port = free_port();
+    let addr = format!("http://127.0.0.1:{port}");
+    std::fs::write(dir.join("bao.hcl"), server_config(dir, port))
+        .map_err(|e| Error::other(format!("write bao.hcl: {e}")))?;
+    let mut child = spawn(&bao, dir)?;
+    match initialize(dir, bao, &addr).await {
+        Ok(saved) => Ok(saved),
+        Err(e) => {
+            // Nothing half made stays behind: the next setup starts clean.
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_dir_all(dir.join("data"));
+            let _ = std::fs::remove_file(dir.join(FILE));
+            Err(e)
+        }
+    }
+}
+
+async fn initialize(dir: &Path, bao: PathBuf, addr: &str) -> Result<Saved> {
+    let api = Api::new(addr)?;
+    let (initialized, _) = wait_up(&api, Duration::from_secs(15)).await?;
+    if initialized {
+        return Err(Error::other(format!(
+            "{} already holds an initialized vault without {FILE}; move it away and run setup again",
+            dir.display()
+        )));
+    }
+    let init = api
+        .call(
+            Method::PUT,
+            "sys/init",
+            None,
+            Some(json!({ "secret_shares": 1, "secret_threshold": 1 })),
+        )
+        .await?;
+    let unseal_key = init["keys_base64"][0]
+        .as_str()
+        .ok_or_else(|| Error::other("the vault returned no unseal key"))?
+        .to_owned();
+    let root = init["root_token"]
+        .as_str()
+        .ok_or_else(|| Error::other("the vault returned no root token"))?
+        .to_owned();
+    let mut saved = Saved {
+        addr: addr.to_owned(),
+        bao,
+        unseal_key,
+        admin_token: String::new(),
+        scope: SCOPE.to_owned(),
+        allow: DEFAULT_ALLOW.iter().map(|s| (*s).to_owned()).collect(),
+    };
+    api.unseal(&saved.unseal_key).await?;
+    api.wait_active().await?;
+    let root = Some(root.as_str());
+    let steps: [(&str, Value); 3] = [
+        (
+            "sys/mounts/secret",
+            json!({ "type": "kv", "options": { "version": "2" } }),
+        ),
+        ("sys/auth/token/tune", json!({ "max_lease_ttl": ADMIN_TTL })),
+        (
+            "sys/policies/acl/keyholder-admin",
+            json!({ "policy": admin_policy(SCOPE) }),
+        ),
+    ];
+    for (path, body) in steps {
+        api.call(Method::POST, path, root, Some(body)).await?;
+    }
+    let store = Store::open(
+        &bao::Config {
+            addr: addr.to_owned(),
+            token: root.map(str::to_owned),
+            ..bao::Config::default()
+        },
+        MOUNT,
+        SCOPE,
+    )
+    .await?;
+    store
+        .write_policy(&format!("{SCOPE}-read"), &store.read_policy())
+        .await?;
+    let created = api
+        .call(
+            Method::POST,
+            "auth/token/create-orphan",
+            root,
+            Some(json!({
+                "policies": [ADMIN_POLICY],
+                "ttl": ADMIN_TTL,
+                "display_name": "keyholder-admin",
+            })),
+        )
+        .await?;
+    saved.admin_token = created["auth"]["client_token"]
+        .as_str()
+        .ok_or_else(|| Error::other("the vault returned no admin token"))?
+        .to_owned();
+    save(dir, &saved)?;
+    // Nothing needs the root token again.
+    api.call(Method::POST, "auth/token/revoke-self", root, None)
+        .await?;
+    println!("Personal vault: {addr} (created, unsealed, root token revoked)");
+    Ok(saved)
+}
+
+/// The port to listen on, the usual one when it is free, with the next one
+/// free too for the storage's cluster traffic.
+fn free_port() -> u16 {
+    let free = |p: u16| {
+        p < u16::MAX
+            && std::net::TcpListener::bind(("127.0.0.1", p)).is_ok()
+            && std::net::TcpListener::bind(("127.0.0.1", p + 1)).is_ok()
+    };
+    if free(PORT) {
+        return PORT;
+    }
+    (0..20)
+        .filter_map(|_| {
+            std::net::TcpListener::bind(("127.0.0.1", 0))
+                .and_then(|l| l.local_addr())
+                .ok()
+                .map(|a| a.port())
+        })
+        .find(|p| free(*p))
+        .unwrap_or(PORT)
+}
+
+/// `bao` on the PATH, or the pinned release downloaded into the directory.
+async fn find_bao(dir: &Path) -> Result<PathBuf> {
+    let exe = if cfg!(windows) { "bao.exe" } else { "bao" };
+    let local = dir.join("bin").join(exe);
+    if local.is_file() {
+        return Ok(local);
+    }
+    if let Some(path) = std::env::var_os("PATH")
+        && let Some(found) = crate::runner::look_path("bao", &path)
+    {
+        return Ok(found);
+    }
+    download_bao(&local).await?;
+    Ok(local)
+}
+
+/// The release archive for this system, as OpenBao names it.
+fn asset() -> Result<String> {
+    let os = match std::env::consts::OS {
+        "linux" => "linux",
+        "macos" => "darwin",
+        other => {
+            return Err(Error::other(format!(
+                "no automatic download of OpenBao for {other}: install bao (https://openbao.org/downloads/) and run setup again"
+            )));
+        }
+    };
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        other => {
+            return Err(Error::other(format!(
+                "no OpenBao release for {other}: install bao and run setup again"
+            )));
+        }
+    };
+    Ok(format!("openbao_{BAO_VERSION}_{os}_{arch}.tar.gz"))
+}
+
+async fn download_bao(dest: &Path) -> Result<()> {
+    use sha2::Digest;
+    let name = asset()?;
+    let base = format!("https://github.com/openbao/openbao/releases/download/v{BAO_VERSION}");
+    println!("Downloading OpenBao {BAO_VERSION} ({name})...");
+    let get = |url: String| async move {
+        let resp = reqwest::get(&url)
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|e| Error::other(format!("download {url}: {e}")))?;
+        resp.bytes()
+            .await
+            .map_err(|e| Error::other(format!("download {url}: {e}")))
+    };
+    let sums = get(format!("{base}/checksums.txt")).await?;
+    let want = String::from_utf8_lossy(&sums)
+        .lines()
+        .find_map(|line| {
+            let (sum, file) = line.split_once(char::is_whitespace)?;
+            (file.trim().trim_start_matches('*') == name).then(|| sum.to_ascii_lowercase())
+        })
+        .ok_or_else(|| Error::other(format!("{name} is not in the release's checksums")))?;
+    let archive = get(format!("{base}/{name}")).await?;
+    let got: String = sha2::Sha256::digest(&archive)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if got != want {
+        return Err(Error::other(format!(
+            "{name}: checksum does not match the release's"
+        )));
+    }
+    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(&archive[..]));
+    let entries = tar
+        .entries()
+        .map_err(|e| Error::other(format!("read {name}: {e}")))?;
+    for entry in entries {
+        let mut entry = entry.map_err(|e| Error::other(format!("read {name}: {e}")))?;
+        let is_bao = entry
+            .path()
+            .ok()
+            .is_some_and(|p| p.file_name().is_some_and(|f| f == "bao"));
+        if !is_bao {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        entry
+            .read_to_end(&mut bytes)
+            .map_err(|e| Error::other(format!("read {name}: {e}")))?;
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| Error::other(format!("create {}: {e}", parent.display())))?;
+        }
+        std::fs::write(dest, &bytes)
+            .map_err(|e| Error::other(format!("write {}: {e}", dest.display())))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dest, std::fs::Permissions::from_mode(0o755))
+                .map_err(|e| Error::other(format!("chmod {}: {e}", dest.display())))?;
+        }
+        return Ok(());
+    }
+    Err(Error::other(format!("{name} has no bao binary")))
+}
+
+/// Registers the server in the clients found on this machine, and prints
+/// the configuration for the others.
+fn register() {
+    let exe = std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "keyholder-mcp".to_owned());
+    let quiet = |cmd: &mut Command| {
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    };
+    let on_path = |name: &str| {
+        std::env::var_os("PATH")
+            .and_then(|path| crate::runner::look_path(name, &path))
+            .is_some()
+    };
+    println!();
+    if on_path("claude") {
+        if quiet(Command::new("claude").args(["mcp", "get", "keyholder"])) {
+            println!("Claude Code:    keyholder already registered");
+        } else if quiet(Command::new("claude").args([
+            "mcp",
+            "add",
+            "--scope",
+            "user",
+            "keyholder",
+            "--",
+            &exe,
+        ])) {
+            println!(
+                "Claude Code:    registered (keyholder, for every project); restart Claude Code"
+            );
+        } else {
+            println!("Claude Code:    claude mcp add --scope user keyholder -- {exe}");
+        }
+    } else {
+        println!("Claude Code:    claude mcp add --scope user keyholder -- {exe}");
+    }
+    if on_path("codex") {
+        if quiet(Command::new("codex").args(["mcp", "get", "keyholder"])) {
+            println!("Codex:          keyholder already registered");
+        } else if quiet(Command::new("codex").args(["mcp", "add", "keyholder", "--", &exe])) {
+            println!("Codex:          registered (keyholder)");
+        } else {
+            println!("Codex:          codex mcp add keyholder -- {exe}");
+        }
+    }
+    let json = json!({ "mcpServers": { "keyholder": { "command": exe } } });
+    println!("Cursor and others, in mcp.json: {json}");
+}
+
+/// Reads the value: without echo from a terminal, or the whole of a pipe.
+fn read_value(name: &str) -> Result<String> {
+    let stdin = std::io::stdin();
+    if !stdin.is_terminal() {
+        let mut text = String::new();
+        stdin
+            .lock()
+            .read_to_string(&mut text)
+            .map_err(|e| Error::other(format!("read the value: {e}")))?;
+        return Ok(text.trim_end_matches(['\r', '\n']).to_owned());
+    }
+    eprint!("Value of {name} (not shown): ");
+    let _ = std::io::stderr().flush();
+    let _quiet = Silence::new();
+    let mut line = String::new();
+    stdin
+        .lock()
+        .read_line(&mut line)
+        .map_err(|e| Error::other(format!("read the value: {e}")))?;
+    eprintln!();
+    Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+}
+
+/// Turns the terminal's echo off while it lives.
+struct Silence {
+    #[cfg(unix)]
+    saved: Option<libc::termios>,
+}
+
+impl Silence {
+    fn new() -> Self {
+        #[cfg(unix)]
+        {
+            // SAFETY: tcgetattr and tcsetattr on standard input, with a
+            // termios this function owns.
+            unsafe {
+                let mut t: libc::termios = std::mem::zeroed();
+                if libc::tcgetattr(0, &raw mut t) != 0 {
+                    return Self { saved: None };
+                }
+                let saved = t;
+                t.c_lflag &= !libc::ECHO;
+                libc::tcsetattr(0, libc::TCSANOW, &raw const t);
+                Self { saved: Some(saved) }
+            }
+        }
+        #[cfg(not(unix))]
+        Self {}
+    }
+}
+
+impl Drop for Silence {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        if let Some(t) = self.saved {
+            // SAFETY: restores the attributes read in `new`.
+            unsafe {
+                libc::tcsetattr(0, libc::TCSANOW, &raw const t);
+            }
+        }
+    }
+}
+
+async fn set(args: &[String]) -> Result<()> {
+    let [name] = args else {
+        return Err(Error::other(
+            "usage: keyholder-mcp set [GROUP/]NAME   (the value is asked, or read from a pipe; never an argument, which would stay in the shell's history)",
+        ));
+    };
+    let saved = loaded()?;
+    let (path, key) = split_name(name, &saved.scope)?;
+    let value = read_value(&key)?;
+    let store = admin(&saved).await?;
+    store.put_value(&path, &key, &value).await?;
+    println!("Kept. The agent uses: {{{{vault://{path}/{key}}}}}");
+    Ok(())
+}
+
+async fn list(args: &[String]) -> Result<()> {
+    if !args.is_empty() {
+        return Err(Error::other("usage: keyholder-mcp ls"));
+    }
+    let saved = loaded()?;
+    let entries = admin(&saved).await?.list().await?;
+    if entries.is_empty() {
+        println!("Nothing kept yet: keyholder-mcp set NAME");
+    }
+    for entry in entries {
+        println!("{{{{{}}}}}", entry.reference);
+    }
+    Ok(())
+}
+
+async fn remove(args: &[String]) -> Result<()> {
+    let [name] = args else {
+        return Err(Error::other("usage: keyholder-mcp rm [GROUP/]NAME"));
+    };
+    let saved = loaded()?;
+    let (path, key) = split_name(name, &saved.scope)?;
+    admin(&saved).await?.remove_value(&path, &key).await?;
+    println!("Removed {{{{vault://{path}/{key}}}}}");
+    Ok(())
+}
+
+fn allow(args: &[String]) -> Result<()> {
+    let mut saved = loaded()?;
+    let dir = home().ok_or_else(need_setup)?;
+    let (remove, names) = match args.split_first() {
+        Some((flag, rest)) if flag == "--remove" => (true, rest),
+        _ => (false, args),
+    };
+    for name in names {
+        if name.is_empty() || name.contains(['/', '\\', ',']) || name.contains(char::is_whitespace)
+        {
+            return Err(Error::other(format!(
+                "{name:?}: a command name, without a path"
+            )));
+        }
+        if remove {
+            saved.allow.retain(|a| a != name);
+        } else if !saved.allow.contains(name) {
+            saved.allow.push(name.clone());
+        }
+    }
+    if !names.is_empty() {
+        save(&dir, &saved)?;
+    }
+    println!("Allowed: {}", saved.allow.join(" "));
+    if !names.is_empty() {
+        println!("Restart the agent's client for the change to apply.");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_goes_to_the_default_group_or_its_own() {
+        assert_eq!(
+            split_name("OPENAI_API_KEY", "me").unwrap(),
+            ("me/keys".to_owned(), "OPENAI_API_KEY".to_owned())
+        );
+        assert_eq!(
+            split_name("work/STRIPE_KEY", "me").unwrap(),
+            ("me/work".to_owned(), "STRIPE_KEY".to_owned())
+        );
+        assert!(split_name("a b", "me").is_err());
+        assert!(split_name("../x/KEY", "me").is_err());
+    }
+
+    #[test]
+    fn the_server_listens_on_the_loopback_only() {
+        let text = server_config(Path::new("/data/kh"), 18200);
+        assert!(text.contains("address         = \"127.0.0.1:18200\""));
+        assert!(text.contains("cluster_address = \"127.0.0.1:18201\""));
+        assert!(text.contains("path    = \"/data/kh/data\""));
+    }
+
+    #[test]
+    fn the_admin_policy_stays_in_the_project() {
+        let text = admin_policy("me");
+        assert!(text.contains("secret/data/me/*"));
+        assert!(!text.contains("\"secret/data/*\""));
+        assert!(!text.contains("sys/policies/acl/*"));
+    }
+
+    #[test]
+    fn no_interpreter_is_allowed_by_default() {
+        for shell in [
+            "sh", "bash", "python", "python3", "node", "perl", "ruby", "env",
+        ] {
+            assert!(!DEFAULT_ALLOW.contains(&shell), "{shell}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_saved_file_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let saved = Saved {
+            addr: "http://127.0.0.1:1".into(),
+            bao: PathBuf::from("bao"),
+            unseal_key: "fake".into(),
+            admin_token: "fake".into(),
+            scope: "me".into(),
+            allow: vec!["curl".into()],
+        };
+        save(dir.path(), &saved).unwrap();
+        let mode = std::fs::metadata(dir.path().join(FILE))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}

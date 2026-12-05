@@ -32,6 +32,7 @@ mod tutorials {
     pub mod hashicorp_vault;
     pub mod logins;
     pub mod masking;
+    pub mod personal;
     pub mod providers;
     pub mod quickstart;
     pub mod server;
@@ -45,6 +46,7 @@ use harness::{Ctx, ENV_IN_CONTAINER, Result, Tutorial};
 
 const TUTORIALS: &[&Tutorial] = &[
     &tutorials::quickstart::TUTORIAL,
+    &tutorials::personal::TUTORIAL,
     &tutorials::access::TUTORIAL,
     &tutorials::guardrails::TUTORIAL,
     &tutorials::masking::TUTORIAL,

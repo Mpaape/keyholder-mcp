@@ -36,6 +36,7 @@ const RULES: &[(&str, &str)] = &[
     (r#""UserId": "[A-Za-z0-9]+""#, r#""UserId": "<id>""#),
     (r"(pki/issue/[A-Za-z0-9_-]+/)[A-Za-z0-9]+", "${1}<id>"),
     (r"kh://[a-z0-9]{8}", "kh://<id>"),
+    (r"[^\s]*/kh-tutorial-[A-Za-z0-9]+", "<work>"),
     (
         r#""expires_in_seconds": [0-9]+"#,
         r#""expires_in_seconds": <seconds>"#,

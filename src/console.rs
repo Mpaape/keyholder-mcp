@@ -133,6 +133,14 @@ async fn serve(port: u16, browser: bool) -> Result<(), String> {
         mount,
         var("KEYHOLDER_ALLOW"),
     )?);
+    // The personal vault signs in on its own, with the person's token kept
+    // on this machine; signing out leaves that token as it is.
+    if let Some(saved) = crate::local::wanted() {
+        let store = crate::local::admin(&saved)
+            .await
+            .map_err(|e| format!("personal vault: {e}"))?;
+        *console.signed.lock().await = Some(Arc::new(store));
+    }
     let url = format!("http://127.0.0.1:{port}/?k={}", console.launch);
     println!("Keyholder console: {url}");
     println!("Open it in your browser. Ctrl-C stops the console and signs you out.");

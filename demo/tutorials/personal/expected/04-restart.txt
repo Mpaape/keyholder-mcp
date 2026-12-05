@@ -1,0 +1,21 @@
+# After a restart, nothing to do
+
+A vault that keeps its data on disk starts sealed. Here it is stopped as a reboot would; the next time the agent's client starts the server, Keyholder starts the vault again and unseals it with the saved key.
+
+$ pkill -f keyholder-home/bao.hcl        # the machine restarts
+exit_code=0
+
+$ khcall keyholder_run '{"command":"curl","args":["-s","-H","Authorization: Bearer {{vault://me/work/STRIPE_KEY}}","http://127.0.0.1:18080/v1/charges"]}'
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://me/work/STRIPE_KEY"
+  ],
+  "stderr": "",
+  "stdout": "api says: hello, caller with header Authorization: Bearer [hidden:vault://me/work/STRIPE_KEY]\n"
+}
+--- stderr
+<timestamp> audit cmd="curl" refs=[vault://me/work/STRIPE_KEY] exit=0 dur=<duration> status=ok
+exit_code=0
+
+The API received the real key: yes.

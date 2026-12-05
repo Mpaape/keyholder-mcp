@@ -9,6 +9,7 @@ O `keyholder-mcp` não tem arquivo de configuração nem flags além de `-versio
 | `BAO_ADDR` | `https://127.0.0.1:8200` | Endereço do cofre |
 | `BAO_WRAPPING_TOKEN` | — | Token embrulhado, de uso único. **Preferido.** Desembrulhado uma vez ao iniciar |
 | `BAO_TOKEN` | — | Token comum. Aceito para testes locais; prefira o embrulhado |
+| `KEYHOLDER_HOME` | `~/.local/share/keyholder` | O diretório do cofre pessoal ([tutorial](tutorials/personal.md)). Com `BAO_ADDR` vazio e um cofre criado ali pelo `keyholder-mcp setup`, o servidor o inicia e destranca, usa um token que só lê o projeto `me`, e tira dele `KEYHOLDER_SCOPE` e `KEYHOLDER_ALLOW` quando não estão definidos |
 | `KEYHOLDER_KV_MOUNT` | `secret` | Mount do KV **v2** que guarda os segredos |
 | `KEYHOLDER_SCOPE` | vazio (tudo) | Prefixo de caminho do projeto. Referências fora dele são recusadas e não aparecem na listagem. Vazio gera um aviso no log |
 | `KEYHOLDER_ALLOW` | vazio (nada) | Comandos que o agente pode rodar, separados por vírgula, pelo nome exato: `curl,aws,gcloud` |
