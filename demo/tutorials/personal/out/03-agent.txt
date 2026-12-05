@@ -1,0 +1,34 @@
+# The agent uses them, with no vault settings
+
+khcall plays the agent's client and starts `keyholder-mcp` with no BAO_ADDR and no token: the server finds the personal vault, makes itself a token that only reads `me`, and allows the commands `setup` listed.
+
+$ khcall keyholder_list keyholder_run '{"command":"curl","args":["-s","-H","Authorization: Bearer {{vault://me/keys/OPENAI_API_KEY}}","http://127.0.0.1:18080/v1/models"]}'
+### keyholder_list
+{
+  "entries": [
+    {
+      "ref": "vault://me/keys/OPENAI_API_KEY",
+      "version": 1
+    },
+    {
+      "ref": "vault://me/work/STRIPE_KEY",
+      "version": 1
+    }
+  ],
+  "note": "Use {{vault://path/KEY}} in the args, env or files of keyholder_run.",
+  "scope": "me"
+}
+### keyholder_run
+{
+  "exit_code": 0,
+  "refs_used": [
+    "vault://me/keys/OPENAI_API_KEY"
+  ],
+  "stderr": "",
+  "stdout": "api says: hello, caller with header Authorization: Bearer [hidden:vault://me/keys/OPENAI_API_KEY]\n"
+}
+--- stderr
+<timestamp> audit cmd="curl" refs=[vault://me/keys/OPENAI_API_KEY] exit=0 dur=<duration> status=ok
+exit_code=0
+
+The API received the real key: yes. The agent read only the label.

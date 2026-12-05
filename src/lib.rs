@@ -21,6 +21,7 @@ pub mod console;
 pub mod error;
 pub mod exec;
 pub mod inbox;
+pub mod local;
 pub mod mask;
 pub mod provider;
 pub mod refs;

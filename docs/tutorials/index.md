@@ -6,6 +6,7 @@ Values that change between runs are shown by their shape: `<timestamp>`, `<durat
 
 | Tutorial | Cases |
 | --- | --- |
+| [A personal vault in one command](personal.md) | 1. `setup` makes the vault; 2. `set` keeps two API keys, `ls` lists them; 3. the agent uses one with no vault settings, masked; 4. after a restart the vault starts and unseals by itself |
 | [Quickstart](quickstart.md) | 1. the human stores a secret and a policy; 2. the agent sees the tools, the session and the names; 3. the agent calls an API with the token, masked; 4. a credential file as an argument, via `{{file:VAR}}` |
 | [The console](console.md) | 1. sign in with a user and password, a wrong one refused; 2. keep and remove values, listed by reference; 3. issue a session, sign out, and an agent then uses the session; 4. sign in with AppRole and a token, and no page shows a value |
 | [Temporary access](access.md) | 1. a wrapped token opens one session, reusing it fails; 2. a 5-second token expires mid-session; 3. without a token the server explains and refuses; 4. expiry revokes the leases the token created |

@@ -6,6 +6,7 @@ Valores que mudam entre execuções aparecem pela forma: `<timestamp>`, `<durati
 
 | Tutorial | Casos |
 | --- | --- |
+| [Um cofre pessoal num comando](personal.md) | 1. o `setup` cria o cofre; 2. o `set` guarda duas API keys, o `ls` as lista; 3. o agente usa uma sem configuração de cofre, mascarada; 4. depois de reiniciar o cofre sobe e se destranca sozinho |
 | [Início rápido](quickstart.md) | 1. o humano guarda um segredo e uma política; 2. o agente vê as tools, a sessão e os nomes; 3. o agente chama uma API com o token, mascarado; 4. um arquivo de credencial como argumento, via `{{file:VAR}}` |
 | [O console](console.md) | 1. entrar com usuário e senha, uma senha errada recusada; 2. guardar e remover valores, listados pela referência; 3. emitir uma sessão, sair, e um agente depois usa a sessão; 4. entrar com AppRole e com token, e nenhuma página mostra um valor |
 | [Acesso temporário](access.md) | 1. um token embrulhado abre uma sessão, reusar falha; 2. um token de 5 segundos expira no meio da sessão; 3. sem token o servidor explica e recusa; 4. a expiração revoga os leases que o token criou |

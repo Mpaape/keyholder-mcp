@@ -1,0 +1,15 @@
+# One command makes the vault
+
+`setup` uses the `bao` on the PATH (or downloads OpenBao and checks its checksum), starts it with its data in Keyholder's directory, initializes it with one unseal key, makes a token that only manages the `me` project, and revokes the root token. Without `--no-client` it also registers the server in Claude Code and Codex when they are installed.
+
+$ keyholder-mcp setup --no-client
+Personal vault: http://127.0.0.1:18200 (created, unsealed, root token revoked)
+Directory:      <work>/keyholder-home
+Project:        me
+Allowed:        curl wget http gh git ssh scp rsync aws gcloud az kubectl helm docker psql mysql redis-cli
+
+Keep a value:   keyholder-mcp set OPENAI_API_KEY
+The agent uses: {{vault://me/keys/OPENAI_API_KEY}}
+exit_code=0
+
+keyholder.json, which holds the unseal key and that token, has mode 600: only its owner reads it.

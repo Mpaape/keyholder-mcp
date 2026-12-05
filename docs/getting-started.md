@@ -2,6 +2,15 @@
 
 This page takes you from zero to an agent calling an API with a credential it never sees. Each step links to the reference or tutorial that explains it in depth.
 
+## The short way
+
+```bash
+keyholder-mcp setup                    # once: a vault of your own on this machine, registered in Claude Code and Codex
+keyholder-mcp set OPENAI_API_KEY       # asks the value without showing it
+```
+
+Restart Claude Code and ask the agent. `setup` downloads OpenBao when it is missing, and the vault unseals itself after a restart. The [personal vault tutorial](tutorials/personal.md) shows each step. The rest of this page sets up a vault by hand: for a team, a server or a vault you already run.
+
 ## 1. Requirements
 
 | Tool | Version | Why |
