@@ -55,6 +55,30 @@ jobs:
           exit 1
       - name: cargo build
         run: cargo build --locked --bins
+      # The personal vault from nothing, as a person gets it: no bao
+      # installed, setup downloads the pinned OpenBao for this system, a
+      # value is kept, the vault stops as at a reboot and the next command
+      # starts and unseals it.
+      - name: personal vault
+        shell: bash
+        # The vault runs detached; a pipe it kept open would hang the step.
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          export KEYHOLDER_HOME="$RUNNER_TEMP/keyholder-home"
+          unset BAO_ADDR VAULT_ADDR KEYHOLDER_BAO
+          exe=""
+          if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
+          kh="target/debug/keyholder-mcp$exe"
+          "$kh" setup --no-client | tee setup.log
+          grep -E '^OpenBao: +[0-9]' setup.log
+          printf 'fake-ci-value' | "$kh" set CI_KEY
+          "$kh" ls | grep 'vault://me/keys/CI_KEY'
+          if [ "$RUNNER_OS" = Windows ]; then taskkill //F //IM bao.exe; else kill "$(cat "$KEYHOLDER_HOME/bao.pid")"; fi
+          sleep 5
+          "$kh" ls | grep 'vault://me/keys/CI_KEY'
+          "target/debug/khcall$exe" -server "$kh" keyholder_list | grep 'vault://me/keys/CI_KEY'
+          if [ "$RUNNER_OS" = Windows ]; then taskkill //F //IM bao.exe; else kill "$(cat "$KEYHOLDER_HOME/bao.pid")"; fi
 
   # Runs every executable tutorial against a real OpenBao dev server and
   # fails when an output drifts from the recorded expected/ files.
@@ -62,8 +86,8 @@ jobs:
     name: tutorials
     runs-on: ubuntu-latest
     env:
-      BAO_VERSION: 2.7.1
-      BAO_SHA256: 0e2f1ce10d124e03112b50dd2fbec6b78003783253bc3a91587938f39d1e2243
+      BAO_VERSION: 2.7.3
+      BAO_SHA256: 131df9a21cf3dd2dff47107110b369c9974cbdaa482bcbc723b81b3403c68ecd
       AWS_PLUGIN_TAG: secrets-aws-v0.3.1
       AWS_PLUGIN_SHA256: 23292ee38d49468423910e3646346c4ead3184abf757eee5e93f48704c93680a
       MOTO_VERSION: 5.2.4

@@ -10,7 +10,7 @@ Total Shares       0
 Threshold          0
 Unseal Progress    0/0
 Unseal Nonce       n/a
-Version            2.7.1
+Version            2.7.3
 Commit Date        <time>
 Storage Type       raft
 HA Enabled         true

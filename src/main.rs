@@ -20,7 +20,7 @@ use keyholder_mcp::bao::{self, TOKEN_VARS};
 use keyholder_mcp::clock::log;
 use keyholder_mcp::config::Config;
 use keyholder_mcp::server::{Keyholder, VERSION};
-use keyholder_mcp::{askpass, console, exec, local, stash};
+use keyholder_mcp::{askpass, console, exec, local, stash, update};
 
 const USAGE: &str = "usage: keyholder-mcp [--version]
        keyholder-mcp exec [-e NAME=TEMPLATE]... -- command [args...]
@@ -28,9 +28,11 @@ const USAGE: &str = "usage: keyholder-mcp [--version]
        keyholder-mcp console [--port N] [--no-browser]
        keyholder-mcp setup [--no-client]
        keyholder-mcp set [GROUP/]NAME | ls | rm [GROUP/]NAME | allow [CMD...]
+       keyholder-mcp update
 
 With no arguments, serves MCP over stdio. `setup` makes a personal vault on
-this machine, used when BAO_ADDR is not set. Otherwise configuration comes
+this machine, used when BAO_ADDR is not set, with the OpenBao it installs
+and keeps up to date. `update` installs the latest Keyholder release. Otherwise configuration comes
 from the environment: BAO_ADDR, BAO_WRAPPING_TOKEN, KEYHOLDER_SCOPE,
 KEYHOLDER_ALLOW.";
 
@@ -63,6 +65,18 @@ fn main() -> ExitCode {
                 .build()
             {
                 Ok(rt) => exit_code(rt.block_on(console::run(&args[1..]))),
+                Err(e) => {
+                    log(format!("start runtime: {e}"));
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        Some("update") => {
+            return match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(rt) => exit_code(rt.block_on(update::run(&args[1..]))),
                 Err(e) => {
                     log(format!("start runtime: {e}"));
                     ExitCode::FAILURE
