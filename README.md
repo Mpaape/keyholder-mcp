@@ -17,7 +17,7 @@ agent asks:   curl -H "Authorization: Bearer {{vault://my-project/dev/API_TOKEN}
 agent reads:  api says: hello, caller with header Authorization: Bearer [hidden:vault://my-project/dev/API_TOKEN]
 ```
 
-> Status: v0.7.0, all Rust, with a browser console. Tested end to end against OpenBao 2.7.1, HashiCorp Vault 2.2.2, PostgreSQL and the real programs (curl, ssh, sudo, su, git, pass, psql, the AWS CLI); every tutorial is a real, re-checked run.
+> Status: v0.8.0, all Rust, with a personal vault in one command and a browser console. Tested end to end against OpenBao 2.7.1, HashiCorp Vault 2.2.2, PostgreSQL and the real programs (curl, ssh, sudo, su, git, pass, psql, the AWS CLI); every tutorial is a real, re-checked run.
 
 ## Tools
 
@@ -28,6 +28,17 @@ agent reads:  api says: hello, caller with header Authorization: Bearer [hidden:
 | `keyholder_run` | Runs an allowed command with `{{vault://...}}` or `{{kh://...}}` in `args`, `env`, `files`, `stdin`, `askpass`, `prompts` or `ssh_keys`, and cloud `credentials` made for the run | Exit code, masked stdout and stderr, references used |
 
 ## Quick start
+
+Download `keyholder-mcp` for Linux, macOS or Windows from [Releases](https://github.com/Mpaape/keyholder-mcp/releases), put it on your `PATH`, and run:
+
+```bash
+keyholder-mcp setup                    # once: a vault of your own on this machine, registered in Claude Code and Codex
+keyholder-mcp set OPENAI_API_KEY       # asks the value without showing it; repeat for every key
+```
+
+Restart Claude Code and ask the agent for what you need. It sees `{{vault://me/keys/OPENAI_API_KEY}}`, never the key. `setup` downloads [OpenBao](https://openbao.org) when it is not installed, keeps the vault's data in `~/.local/share/keyholder`, and unseals it by itself after a restart; there is nothing else to configure. `keyholder-mcp ls` lists the keys, `rm` removes one, `allow` shows or extends the commands the agent may run, and `keyholder-mcp console` does the same in the browser. See the [personal vault tutorial](https://mpaape.github.io/keyholder-mcp/tutorials/personal/).
+
+### With a vault you already run
 
 Download `keyholder-mcp` (and the `khcall` debugging client) for Linux, macOS or Windows from [Releases](https://github.com/Mpaape/keyholder-mcp/releases) and check it against `SHA256SUMS`, or build it with [Rust](https://rustup.rs) and a C compiler. The Linux binaries need glibc 2.35 or later (Ubuntu 22.04+, Debian 12+). You also need [OpenBao](https://openbao.org/docs/install/).
 

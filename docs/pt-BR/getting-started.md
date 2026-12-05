@@ -2,6 +2,15 @@
 
 Esta página leva você do zero a um agente chamando uma API com uma credencial que ele nunca vê. Cada passo aponta para a referência ou o tutorial que o explica a fundo.
 
+## O caminho curto
+
+```bash
+keyholder-mcp setup                    # uma vez: um cofre seu nesta máquina, registrado no Claude Code e no Codex
+keyholder-mcp set OPENAI_API_KEY       # pede o valor sem mostrar
+```
+
+Reinicie o Claude Code e peça ao agente. O `setup` baixa o OpenBao quando falta, e o cofre se destranca sozinho depois de reiniciar. O [tutorial do cofre pessoal](tutorials/personal.md) mostra cada passo. O resto desta página monta um cofre à mão: para uma equipe, um servidor ou um cofre que você já administra.
+
 ## 1. Requisitos
 
 | Ferramenta | Versão | Para quê |

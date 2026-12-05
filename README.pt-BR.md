@@ -17,7 +17,7 @@ o agente pede: curl -H "Authorization: Bearer {{vault://my-project/dev/API_TOKEN
 o agente lê:   api says: hello, caller with header Authorization: Bearer [hidden:vault://my-project/dev/API_TOKEN]
 ```
 
-> Situação: v0.7.0, todo em Rust, com um console no navegador. Testado de ponta a ponta contra o OpenBao 2.7.1, o HashiCorp Vault 2.2.2, o PostgreSQL e os programas reais (curl, ssh, sudo, su, git, pass, psql, a AWS CLI); cada tutorial é uma execução real e reconferida.
+> Situação: v0.8.0, todo em Rust, com um cofre pessoal num comando e um console no navegador. Testado de ponta a ponta contra o OpenBao 2.7.1, o HashiCorp Vault 2.2.2, o PostgreSQL e os programas reais (curl, ssh, sudo, su, git, pass, psql, a AWS CLI); cada tutorial é uma execução real e reconferida.
 
 ## Tools
 
@@ -28,6 +28,17 @@ o agente lê:   api says: hello, caller with header Authorization: Bearer [hidde
 | `keyholder_run` | Roda um comando permitido com `{{vault://...}}` ou `{{kh://...}}` em `args`, `env`, `files`, `stdin`, `askpass`, `prompts` ou `ssh_keys`, e `credentials` de nuvem criadas para a execução | Código de saída, stdout e stderr mascarados, referências usadas |
 
 ## Início rápido
+
+Baixe o `keyholder-mcp` para Linux, macOS ou Windows em [Releases](https://github.com/Mpaape/keyholder-mcp/releases), coloque-o no `PATH` e rode:
+
+```bash
+keyholder-mcp setup                    # uma vez: um cofre seu nesta máquina, registrado no Claude Code e no Codex
+keyholder-mcp set OPENAI_API_KEY       # pede o valor sem mostrar; repita para cada chave
+```
+
+Reinicie o Claude Code e peça ao agente o que precisa. Ele vê `{{vault://me/keys/OPENAI_API_KEY}}`, nunca a chave. O `setup` baixa o [OpenBao](https://openbao.org) quando ele não está instalado, guarda os dados do cofre em `~/.local/share/keyholder` e o destranca sozinho depois de reiniciar; não há mais nada a configurar. `keyholder-mcp ls` lista as chaves, `rm` remove uma, `allow` mostra ou amplia os comandos que o agente pode rodar, e `keyholder-mcp console` faz o mesmo no navegador. Veja o [tutorial do cofre pessoal](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/personal/).
+
+### Com um cofre que você já administra
 
 Baixe o `keyholder-mcp` (e o cliente de depuração `khcall`) para Linux, macOS ou Windows em [Releases](https://github.com/Mpaape/keyholder-mcp/releases) e confira com o `SHA256SUMS`, ou compile com [Rust](https://rustup.rs) e um compilador C. Os binários de Linux precisam de glibc 2.35 ou superior (Ubuntu 22.04+, Debian 12+). Também é preciso o [OpenBao](https://openbao.org/docs/install/).
 

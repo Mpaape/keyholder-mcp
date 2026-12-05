@@ -106,6 +106,11 @@ pub const SECTIONS: &[Section] = &[
         pt: "Tutoriais",
         pages: &[
             page("tutorials/index.md", "All tutorials", "Todos os tutoriais"),
+            page(
+                "tutorials/personal.md",
+                "A personal vault in one command",
+                "Um cofre pessoal num comando",
+            ),
             page("tutorials/quickstart.md", "Quickstart", "Início rápido"),
             page("tutorials/console.md", "The console", "O console"),
             page(

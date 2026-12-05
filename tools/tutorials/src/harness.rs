@@ -196,6 +196,11 @@ impl Ctx {
         self.env.insert(name.into(), value.into());
     }
 
+    /// Removes a variable for every command from here on.
+    pub fn unset_env(&mut self, name: &str) {
+        self.env.remove(std::ffi::OsStr::new(name));
+    }
+
     pub(crate) fn begin_case(&mut self, id: &str) {
         id.clone_into(&mut self.case);
     }

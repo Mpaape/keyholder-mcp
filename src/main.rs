@@ -6,6 +6,8 @@
 //! keyholder-mcp exec ...        a service with secrets in its environment
 //! keyholder-mcp stash [--hook]  hand a value to the session (/kh in the chat)
 //! keyholder-mcp console         a page in the browser to sign in, keep values and issue sessions
+//! keyholder-mcp setup           a personal vault on this machine, registered in the clients
+//! keyholder-mcp set|ls|rm|allow keep values in it, list them, remove them, allow commands
 //! keyholder-mcp --version
 //! ```
 //!
@@ -18,15 +20,19 @@ use keyholder_mcp::bao::{self, TOKEN_VARS};
 use keyholder_mcp::clock::log;
 use keyholder_mcp::config::Config;
 use keyholder_mcp::server::{Keyholder, VERSION};
-use keyholder_mcp::{askpass, console, exec, stash};
+use keyholder_mcp::{askpass, console, exec, local, stash};
 
 const USAGE: &str = "usage: keyholder-mcp [--version]
        keyholder-mcp exec [-e NAME=TEMPLATE]... -- command [args...]
        keyholder-mcp stash [--hook]
        keyholder-mcp console [--port N] [--no-browser]
+       keyholder-mcp setup [--no-client]
+       keyholder-mcp set [GROUP/]NAME | ls | rm [GROUP/]NAME | allow [CMD...]
 
-With no arguments, serves MCP over stdio. Configuration comes from the
-environment: BAO_ADDR, BAO_WRAPPING_TOKEN, KEYHOLDER_SCOPE, KEYHOLDER_ALLOW.";
+With no arguments, serves MCP over stdio. `setup` makes a personal vault on
+this machine, used when BAO_ADDR is not set. Otherwise configuration comes
+from the environment: BAO_ADDR, BAO_WRAPPING_TOKEN, KEYHOLDER_SCOPE,
+KEYHOLDER_ALLOW.";
 
 fn main() -> ExitCode {
     // Started by ssh, sudo or git as the askpass helper of a run: answer the
@@ -63,6 +69,19 @@ fn main() -> ExitCode {
                 }
             };
         }
+        // The personal vault: the person's own commands.
+        Some(cmd @ ("setup" | "set" | "ls" | "list" | "rm" | "remove" | "allow")) => {
+            return match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(rt) => exit_code(rt.block_on(local::run(cmd, &args[1..]))),
+                Err(e) => {
+                    log(format!("start runtime: {e}"));
+                    ExitCode::FAILURE
+                }
+            };
+        }
         Some("-version" | "--version") => {
             println!("keyholder-mcp {VERSION}");
             return ExitCode::SUCCESS;
@@ -76,13 +95,14 @@ fn main() -> ExitCode {
     // Everything the vault needs is read here, and the token variables are
     // removed from this process's environment, so nothing started below it
     // inherits them.
-    let vault = bao::Config::from_env();
+    let mut vault = bao::Config::from_env();
     let cfg = Config::from_env();
+    let personal = local::wanted();
     for name in TOKEN_VARS {
         // SAFETY: no other thread exists yet; the runtime starts below.
         unsafe { std::env::remove_var(name) };
     }
-    let cfg = match cfg {
+    let mut cfg = match cfg {
         Ok(cfg) => cfg,
         Err(e) => {
             log(e);
@@ -100,6 +120,20 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // No vault configured and a personal one set up: start and unseal it if
+    // needed, and use a token that only reads its project.
+    if let Some(saved) = personal {
+        match runtime.block_on(local::agent_config(&saved)) {
+            Ok(config) => vault = config,
+            Err(e) => log(format!("personal vault: {e}")),
+        }
+        if cfg.scope.is_empty() {
+            cfg.scope = saved.scope.clone();
+        }
+        if cfg.allow.is_empty() {
+            cfg.allow = saved.allow.iter().cloned().collect();
+        }
+    }
     if !args.is_empty() {
         return exit_code(runtime.block_on(exec::run(&args[1..], &cfg, &vault)));
     }
