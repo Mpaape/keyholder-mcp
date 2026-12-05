@@ -46,6 +46,10 @@ const MOUNT: &str = "secret";
 const ADMIN_POLICY: &str = "keyholder-admin";
 /// How long the agent's token lasts; the server makes a new one at each start.
 const AGENT_TTL: &str = "168h";
+/// How long the vault may take to answer or become active.
+const WAIT: Duration = Duration::from_secs(15);
+/// How long one probe of a starting vault may take.
+const PROBE: Duration = Duration::from_secs(2);
 /// How long the admin token lasts: the token method's maximum is raised to it.
 const ADMIN_TTL: &str = "87600h";
 
@@ -136,7 +140,12 @@ pub fn load() -> Result<Option<Saved>> {
 fn save(dir: &Path, saved: &Saved) -> Result<()> {
     let path = dir.join(FILE);
     let text = serde_json::to_string_pretty(saved).map_err(|e| Error::other(e.to_string()))?;
-    write_private(&path, text.as_bytes())
+    // Written beside it and renamed over it: a crash or a full disk midway
+    // never leaves the only copy of the unseal key half written.
+    let next = dir.join(format!("{FILE}.new"));
+    write_private(&next, text.as_bytes())?;
+    std::fs::rename(&next, &path)
+        .map_err(|e| Error::other(format!("write {}: {e}", path.display())))
 }
 
 /// Writes a file only its owner can read.
@@ -156,7 +165,8 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
         file.set_permissions(std::fs::Permissions::from_mode(0o600))
             .map_err(fail)?;
     }
-    file.write_all(bytes).map_err(fail)
+    file.write_all(bytes).map_err(fail)?;
+    file.sync_all().map_err(fail)
 }
 
 /// The server's configuration file for OpenBao: integrated storage in the
@@ -245,11 +255,12 @@ impl Api {
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
     }
 
-    /// `(initialized, sealed)`, or an error when nothing answers.
+    /// `(initialized, sealed)`, or an error when nothing answers within
+    /// `PROBE`.
     async fn state(&self) -> Result<(bool, bool)> {
-        let st = self
-            .call(Method::GET, "sys/seal-status", None, None)
-            .await?;
+        let st = tokio::time::timeout(PROBE, self.call(Method::GET, "sys/seal-status", None, None))
+            .await
+            .map_err(|_| Error::other(format!("no answer from {} in time", self.addr)))??;
         Ok((
             st["initialized"].as_bool().unwrap_or(false),
             st["sealed"].as_bool().unwrap_or(true),
@@ -259,13 +270,12 @@ impl Api {
     /// Waits until the unsealed node serves requests: integrated storage
     /// elects itself leader a moment after the unseal.
     async fn wait_active(&self) -> Result<()> {
-        for _ in 0..75 {
-            let resp = self
-                .http
-                .get(format!("{}/v1/sys/health", self.addr))
-                .send()
-                .await;
-            if resp.is_ok_and(|r| r.status().as_u16() == 200) {
+        let deadline = tokio::time::Instant::now() + WAIT;
+        while tokio::time::Instant::now() < deadline {
+            let probe = self.http.get(format!("{}/v1/sys/health", self.addr)).send();
+            if let Ok(Ok(resp)) = tokio::time::timeout(PROBE, probe).await
+                && resp.status().as_u16() == 200
+            {
                 return Ok(());
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
@@ -337,20 +347,18 @@ fn spawn(bao: &Path, dir: &Path) -> Result<std::process::Child> {
         .map_err(|e| Error::other(format!("start {}: {e}", bao.display())))
 }
 
-/// Waits until the vault answers, at most `limit`.
-async fn wait_up(api: &Api, limit: Duration) -> Result<(bool, bool)> {
-    let step = Duration::from_millis(200);
-    let mut waited = Duration::ZERO;
+/// Waits until the vault answers, at most `WAIT` in all.
+async fn wait_up(api: &Api) -> Result<(bool, bool)> {
+    let deadline = tokio::time::Instant::now() + WAIT;
     loop {
         match api.state().await {
             Ok(st) => return Ok(st),
-            Err(e) if waited >= limit => {
+            Err(e) if tokio::time::Instant::now() >= deadline => {
                 return Err(e.context("the personal vault did not start; see bao.log"));
             }
             Err(_) => {}
         }
-        tokio::time::sleep(step).await;
-        waited += step;
+        tokio::time::sleep(Duration::from_millis(200)).await;
     }
 }
 
@@ -362,7 +370,7 @@ pub async fn ensure_running(saved: &Saved) -> Result<()> {
         Ok(st) => st,
         Err(_) => {
             spawn(&saved.bao, &dir)?;
-            wait_up(&api, Duration::from_secs(15)).await?
+            wait_up(&api).await?
         }
     };
     if sealed {
@@ -394,7 +402,7 @@ pub async fn agent_config(saved: &Saved) -> Result<bao::Config> {
             Some(&saved.admin_token),
             Some(json!({
                 "policies": [format!("{}-read", saved.scope)],
-                "ttl": AGENT_TTL,
+                "period": AGENT_TTL,
                 "display_name": "keyholder-agent",
             })),
         )
@@ -409,6 +417,21 @@ pub async fn agent_config(saved: &Saved) -> Result<bao::Config> {
         token: Some(token.to_owned()),
         ..bao::Config::default()
     })
+}
+
+/// Renews the agent's token while the server runs: it is periodic, so it
+/// lasts as long as the server, and expires `AGENT_TTL` after it stops.
+pub async fn keep_renewed(addr: String, token: String) {
+    let Ok(api) = Api::new(&addr) else { return };
+    loop {
+        tokio::time::sleep(Duration::from_secs(60 * 60)).await;
+        if let Err(e) = api
+            .call(Method::POST, "auth/token/renew-self", Some(&token), None)
+            .await
+        {
+            crate::clock::log(format!("personal vault: renew the agent's token: {e}"));
+        }
+    }
 }
 
 /// Runs `setup`, `set`, `ls`, `rm` or `allow`.
@@ -442,9 +465,12 @@ fn loaded() -> Result<Saved> {
 fn split_name(name: &str, scope: &str) -> Result<(String, String)> {
     let name = name.trim().trim_matches('/');
     let (group, key) = name.rsplit_once('/').unwrap_or((GROUP, name));
-    refs::valid_key(key)?;
     let path = format!("{scope}/{group}");
-    refs::valid_path(&path)?;
+    if refs::valid_key(key).is_err() || refs::valid_path(&path).is_err() {
+        return Err(Error::other(format!(
+            "{name:?}: use letters, digits and _ . @ - in a name, and / only between a group and the name (work/STRIPE_KEY)"
+        )));
+    }
     Ok((path, key.to_owned()))
 }
 
@@ -481,7 +507,17 @@ async fn setup(args: &[String]) -> Result<()> {
 }
 
 async fn create(dir: &Path) -> Result<Saved> {
-    std::fs::create_dir_all(dir.join("data"))
+    let data = dir.join("data");
+    if std::fs::read_dir(&data).is_ok_and(|mut d| d.next().is_some()) {
+        // A vault made before, whose keyholder.json is gone: nothing here
+        // is touched, so putting the file back brings it back.
+        return Err(Error::other(format!(
+            "{} holds a vault's data but no {FILE}: put {FILE} back, or move {} away to start a new vault",
+            dir.display(),
+            data.display()
+        )));
+    }
+    std::fs::create_dir_all(&data)
         .map_err(|e| Error::other(format!("create {}: {e}", dir.display())))?;
     #[cfg(unix)]
     {
@@ -509,7 +545,7 @@ async fn create(dir: &Path) -> Result<Saved> {
 
 async fn initialize(dir: &Path, bao: PathBuf, addr: &str) -> Result<Saved> {
     let api = Api::new(addr)?;
-    let (initialized, _) = wait_up(&api, Duration::from_secs(15)).await?;
+    let (initialized, _) = wait_up(&api).await?;
     if initialized {
         return Err(Error::other(format!(
             "{} already holds an initialized vault without {FILE}; move it away and run setup again",
@@ -602,16 +638,10 @@ fn free_port() -> u16 {
             && std::net::TcpListener::bind(("127.0.0.1", p)).is_ok()
             && std::net::TcpListener::bind(("127.0.0.1", p + 1)).is_ok()
     };
-    if free(PORT) {
-        return PORT;
-    }
-    (0..20)
-        .filter_map(|_| {
-            std::net::TcpListener::bind(("127.0.0.1", 0))
-                .and_then(|l| l.local_addr())
-                .ok()
-                .map(|a| a.port())
-        })
+    // Below the ranges systems hand out to outgoing connections, so another
+    // program does not take it after a restart.
+    (PORT..PORT + 200)
+        .step_by(2)
         .find(|p| free(*p))
         .unwrap_or(PORT)
 }
@@ -739,38 +769,57 @@ fn register() {
             .and_then(|path| crate::runner::look_path(name, &path))
             .is_some()
     };
+    // A vault outside the default directory: the client passes its place on.
+    let custom = std::env::var("KEYHOLDER_HOME")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .map(|v| format!("KEYHOLDER_HOME={v}"));
+    let (claude, codex) = if cfg!(windows) {
+        ("claude.cmd", "codex.cmd")
+    } else {
+        ("claude", "codex")
+    };
+    let mut claude_add = vec!["mcp", "add", "--scope", "user"];
+    let mut codex_add = vec!["mcp", "add"];
+    if let Some(env) = &custom {
+        claude_add.extend(["-e", env]);
+        codex_add.extend(["--env", env]);
+    }
+    claude_add.extend(["keyholder", "--", &exe]);
+    codex_add.extend(["keyholder", "--", &exe]);
+    let claude_line = format!("claude {}", claude_add.join(" "));
+    let codex_line = format!("codex {}", codex_add.join(" "));
     println!();
-    if on_path("claude") {
-        if quiet(Command::new("claude").args(["mcp", "get", "keyholder"])) {
+    if on_path(claude) {
+        if quiet(Command::new(claude).args(["mcp", "get", "keyholder"])) {
             println!("Claude Code:    keyholder already registered");
-        } else if quiet(Command::new("claude").args([
-            "mcp",
-            "add",
-            "--scope",
-            "user",
-            "keyholder",
-            "--",
-            &exe,
-        ])) {
+        } else if quiet(Command::new(claude).args(&claude_add)) {
             println!(
                 "Claude Code:    registered (keyholder, for every project); restart Claude Code"
             );
         } else {
-            println!("Claude Code:    claude mcp add --scope user keyholder -- {exe}");
+            println!("Claude Code:    {claude_line}");
         }
     } else {
-        println!("Claude Code:    claude mcp add --scope user keyholder -- {exe}");
+        println!("Claude Code:    {claude_line}");
     }
-    if on_path("codex") {
-        if quiet(Command::new("codex").args(["mcp", "get", "keyholder"])) {
+    if on_path(codex) {
+        if quiet(Command::new(codex).args(["mcp", "get", "keyholder"])) {
             println!("Codex:          keyholder already registered");
-        } else if quiet(Command::new("codex").args(["mcp", "add", "keyholder", "--", &exe])) {
+        } else if quiet(Command::new(codex).args(&codex_add)) {
             println!("Codex:          registered (keyholder)");
         } else {
-            println!("Codex:          codex mcp add keyholder -- {exe}");
+            println!("Codex:          {codex_line}");
         }
     }
-    let json = json!({ "mcpServers": { "keyholder": { "command": exe } } });
+    let mut server = json!({ "command": exe });
+    if let Some(home) = custom
+        .as_ref()
+        .and_then(|e| e.strip_prefix("KEYHOLDER_HOME="))
+    {
+        server["env"] = json!({ "KEYHOLDER_HOME": home });
+    }
+    let json = json!({ "mcpServers": { "keyholder": server } });
     println!("Cursor and others, in mcp.json: {json}");
 }
 
@@ -797,6 +846,22 @@ fn read_value(name: &str) -> Result<String> {
     Ok(line.trim_end_matches(['\r', '\n']).to_owned())
 }
 
+/// The terminal's attributes before the prompt, for the signal handler.
+#[cfg(unix)]
+static TERMINAL: std::sync::OnceLock<libc::termios> = std::sync::OnceLock::new();
+
+/// Ctrl-C at the prompt: the echo comes back before the process ends.
+#[cfg(unix)]
+extern "C" fn restore_and_exit(_: libc::c_int) {
+    // SAFETY: tcsetattr and _exit are async-signal-safe.
+    unsafe {
+        if let Some(t) = TERMINAL.get() {
+            libc::tcsetattr(0, libc::TCSANOW, t);
+        }
+        libc::_exit(130);
+    }
+}
+
 /// Turns the terminal's echo off while it lives.
 struct Silence {
     #[cfg(unix)]
@@ -815,6 +880,10 @@ impl Silence {
                     return Self { saved: None };
                 }
                 let saved = t;
+                let _ = TERMINAL.set(saved);
+                let handler = restore_and_exit as extern "C" fn(libc::c_int) as libc::sighandler_t;
+                libc::signal(libc::SIGINT, handler);
+                libc::signal(libc::SIGTERM, handler);
                 t.c_lflag &= !libc::ECHO;
                 libc::tcsetattr(0, libc::TCSANOW, &raw const t);
                 Self { saved: Some(saved) }
@@ -832,6 +901,8 @@ impl Drop for Silence {
             // SAFETY: restores the attributes read in `new`.
             unsafe {
                 libc::tcsetattr(0, libc::TCSANOW, &raw const t);
+                libc::signal(libc::SIGINT, libc::SIG_DFL);
+                libc::signal(libc::SIGTERM, libc::SIG_DFL);
             }
         }
     }
@@ -873,7 +944,15 @@ async fn remove(args: &[String]) -> Result<()> {
     };
     let saved = loaded()?;
     let (path, key) = split_name(name, &saved.scope)?;
-    admin(&saved).await?.remove_value(&path, &key).await?;
+    admin(&saved)
+        .await?
+        .remove_value(&path, &key)
+        .await
+        .map_err(|e| {
+            Error::other(format!(
+                "vault://{path}/{key}: {e} (keyholder-mcp ls lists the names)"
+            ))
+        })?;
     println!("Removed {{{{vault://{path}/{key}}}}}");
     Ok(())
 }

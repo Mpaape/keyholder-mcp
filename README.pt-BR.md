@@ -17,7 +17,7 @@ o agente pede: curl -H "Authorization: Bearer {{vault://my-project/dev/API_TOKEN
 o agente lê:   api says: hello, caller with header Authorization: Bearer [hidden:vault://my-project/dev/API_TOKEN]
 ```
 
-> Situação: v0.8.0, todo em Rust, com um cofre pessoal num comando e um console no navegador. Testado de ponta a ponta contra o OpenBao 2.7.1, o HashiCorp Vault 2.2.2, o PostgreSQL e os programas reais (curl, ssh, sudo, su, git, pass, psql, a AWS CLI); cada tutorial é uma execução real e reconferida.
+> Situação: v0.8.1, todo em Rust, com um cofre pessoal num comando e um console no navegador. Testado de ponta a ponta contra o OpenBao 2.7.1, o HashiCorp Vault 2.2.2, o PostgreSQL e os programas reais (curl, ssh, sudo, su, git, pass, psql, a AWS CLI); cada tutorial é uma execução real e reconferida.
 
 ## Tools
 
@@ -36,7 +36,7 @@ keyholder-mcp setup                    # uma vez: um cofre seu nesta máquina, r
 keyholder-mcp set OPENAI_API_KEY       # pede o valor sem mostrar; repita para cada chave
 ```
 
-Reinicie o Claude Code e peça ao agente o que precisa. Ele vê `{{vault://me/keys/OPENAI_API_KEY}}`, nunca a chave. O `setup` baixa o [OpenBao](https://openbao.org) quando ele não está instalado, guarda os dados do cofre em `~/.local/share/keyholder` e o destranca sozinho depois de reiniciar; não há mais nada a configurar. `keyholder-mcp ls` lista as chaves, `rm` remove uma, `allow` mostra ou amplia os comandos que o agente pode rodar, e `keyholder-mcp console` faz o mesmo no navegador. Veja o [tutorial do cofre pessoal](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/personal/).
+Reinicie o Claude Code e peça ao agente o que precisa. Ele vê `{{vault://me/keys/OPENAI_API_KEY}}`, nunca a chave. O `setup` baixa o [OpenBao](https://openbao.org) quando ele não está instalado (no Linux e no macOS; no Windows, [instale-o](https://openbao.org/docs/install/) antes e passe o valor ao `set` por um pipe, porque lá o prompt mostra o que você digita), guarda os dados do cofre na sua pasta de dados (`~/.local/share/keyholder` no Linux, `~/Library/Application Support/keyholder` no macOS, `%LOCALAPPDATA%\keyholder` no Windows) e o deixa rodando em segundo plano; depois de reiniciar, a próxima chamada do agente o inicia e destranca, então não há mais nada a configurar. Quando falta uma chave, o agente pede para você rodar `keyholder-mcp set NOME`. `keyholder-mcp ls` lista as chaves, `rm` remove uma, e `keyholder-mcp console` faz as duas coisas no navegador. O agente pode rodar `curl wget http gh git ssh scp rsync aws gcloud az kubectl helm docker psql mysql redis-cli`; `keyholder-mcp allow` mostra essa lista, `allow NOME` acrescenta um e `allow --remove NOME` tira um. Veja o [tutorial do cofre pessoal](https://mpaape.github.io/keyholder-mcp/pt-BR/tutorials/personal/).
 
 ### Com um cofre que você já administra
 

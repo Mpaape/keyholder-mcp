@@ -8,7 +8,7 @@ error: ext://onepassword/work/api: no provider named "onepassword" (defined: pas
 ### keyholder_run
 error: vault://my-project/dev/API_TOKEN: no session with the vault; a human must renew access outside the chat
 --- stderr
-<timestamp> no session with the vault (no token: set BAO_WRAPPING_TOKEN (preferred) or BAO_TOKEN); ext:// references to the providers still work
+<timestamp> no session with the vault (no token: set BAO_WRAPPING_TOKEN (preferred) or BAO_TOKEN, or run `keyholder-mcp setup` for a personal vault); ext:// references to the providers still work
 <timestamp> audit cmd="curl" refs=[] exit=0 dur=<duration> status=error: ext://pass/work/no-such-entry: provider pass did not return the entry (exit code 1)
 <timestamp> audit cmd="curl" refs=[] exit=0 dur=<duration> status=error: ext://onepassword/work/api: no provider named "onepassword" (defined: pass)
 <timestamp> audit cmd="curl" refs=[] exit=0 dur=<duration> status=error: vault://my-project/dev/API_TOKEN: no session with the vault; a human must renew access outside the chat
