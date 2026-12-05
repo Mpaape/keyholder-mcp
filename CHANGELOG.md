@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.8.1 - 2026-12-05
+
+### Fixed
+
+- A value kept while the MCP server runs is masked in the next runs too: the stored values the output must not show are read again every few seconds, not once per server.
+- `setup` no longer deletes a vault's data when `keyholder.json` is missing: it stops and says to put the file back. `keyholder.json` is written to a new file and renamed over the old one, so a crash never leaves the unseal key half written.
+- Something that holds the personal vault's port without answering makes a command fail in about 15 seconds, not hang for minutes. When 18200 is taken, `setup` picks a port just above it, outside the range the system gives to outgoing connections.
+- When the personal vault cannot start, `keyholder_status` names it and says why, instead of the address and token of an unset vault.
+- The agent's token for the personal vault is renewed while the server runs, so a session longer than 7 days keeps working; it expires 7 days after the server stops.
+- Ctrl-C at the hidden prompt of `set` turns the terminal's echo back on.
+- `setup` passes a custom `KEYHOLDER_HOME` to the clients it registers, and runs `claude.cmd` and `codex.cmd` on Windows.
+
+### Changed
+
+- With the personal vault, the agent is told to ask for a missing value with `keyholder-mcp set NAME`. With no vault configured, the error says to run `keyholder-mcp setup`.
+- `set` and `rm` name the reference and say which characters a name takes; `--help` exits with success.
+- README: the data folder per system, the default allowed commands, that the vault keeps running in the background, and that on Windows OpenBao is installed by hand.
+
 ## 0.8.0 - 2026-12-04
 
 ### Added

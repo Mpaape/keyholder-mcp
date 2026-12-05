@@ -43,7 +43,7 @@ pub trait Session: Send {
     fn finish(&mut self) -> BoxFuture<'_, Vec<String>>;
 }
 
-/// Reads, once per server, the values the output of any run must not
+/// Reads, again at most every `PRELOAD_EVERY`, the values the output of any run must not
 /// show even when the run names no reference: the project's stored values.
 pub type Preload = Box<dyn Fn() -> BoxFuture<'static, Vec<(String, String)>> + Send + Sync>;
 
@@ -52,7 +52,18 @@ pub type Preload = Box<dyn Fn() -> BoxFuture<'static, Vec<(String, String)>> + S
 /// somewhere (a login file of gh or the AWS CLI) and a later run print it
 /// without naming the reference: these keep it hidden there too.
 #[derive(Default)]
-pub struct Known(tokio::sync::Mutex<Option<Vec<(String, String)>>>);
+pub struct Known(tokio::sync::Mutex<KnownValues>);
+
+#[derive(Default)]
+struct KnownValues {
+    values: Vec<(String, String)>,
+    /// When the preload last read the vault; `None` before the first run.
+    loaded: Option<std::time::Instant>,
+}
+
+/// How long the preloaded values stand before a run reads them again, so a
+/// value stored while the server runs is hidden from the next runs too.
+const PRELOAD_EVERY: Duration = Duration::from_secs(5);
 
 /// Variables that hold a credential of a command-line tool. Inherited from
 /// the server's own environment they would reach the command without a
@@ -359,26 +370,30 @@ impl Runner {
         }
     }
 
-    /// What every run's masker starts with: the preloaded values, read on
-    /// the first run, and those earlier runs resolved.
+    /// What every run's masker starts with: the preloaded values, read
+    /// again when they are older than `PRELOAD_EVERY`, and those earlier
+    /// runs resolved. A value once known stays known.
     async fn known_values(&self) -> Vec<(String, String)> {
         let mut known = self.known.0.lock().await;
-        if known.is_none() {
-            let loaded = match &self.preload {
-                Some(preload) => preload().await,
-                None => Vec::new(),
-            };
-            *known = Some(loaded);
+        let stale = known.loaded.is_none_or(|at| at.elapsed() >= PRELOAD_EVERY);
+        if let (true, Some(preload)) = (stale, &self.preload) {
+            for (value, label) in preload().await {
+                if !known.values.iter().any(|(v, _)| *v == value) {
+                    known.values.push((value, label));
+                }
+            }
         }
-        known.clone().unwrap_or_default()
+        if stale {
+            known.loaded = Some(std::time::Instant::now());
+        }
+        known.values.clone()
     }
 
     async fn remember(&self, values: &HashMap<String, String>) {
         let mut known = self.known.0.lock().await;
-        let list = known.get_or_insert_with(Vec::new);
         for (label, value) in values {
-            if !list.iter().any(|(v, _)| v == value) {
-                list.push((value.clone(), label.clone()));
+            if !known.values.iter().any(|(v, _)| v == value) {
+                known.values.push((value.clone(), label.clone()));
             }
         }
     }

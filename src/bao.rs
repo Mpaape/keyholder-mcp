@@ -508,7 +508,7 @@ impl Store {
             (None, Some(token)) => c.token = Some(token.clone()),
             (None, None) => {
                 return Err(Error::other(format!(
-                    "no token: set {ENV_WRAPPING_TOKEN} (preferred) or {ENV_TOKEN}"
+                    "no token: set {ENV_WRAPPING_TOKEN} (preferred) or {ENV_TOKEN}, or run `keyholder-mcp setup` for a personal vault"
                 )));
             }
         }

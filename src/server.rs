@@ -41,6 +41,12 @@ them to paste it in the chat: ask them to run `keyholder-mcp stash` in a termina
 the Keyholder prompt hook is installed, to type /kh <secret> in the chat). Either way the value goes to the vault \
 without being shown to you, and keyholder_list then shows its {{kh://id}} reference under temporary.";
 
+const PERSONAL_INSTRUCTIONS: &str = "Keyholder runs commands with credentials you never see. Use references such as \
+{{vault://me/keys/NAME}} in keyholder_run; values come back masked. keyholder_list shows the names kept. When a value \
+is missing, never ask the user to paste it in the chat: ask them to run `keyholder-mcp set NAME` in a terminal (it asks \
+for the value without showing it), then use {{vault://me/keys/NAME}}. Where the Keyholder prompt hook is installed, \
+typing /kh <secret> in the chat also works and gives a {{kh://id}} reference for this session.";
+
 const RUN_DESCRIPTION: &str = "Runs an allowed command, without a shell, replacing {{vault://path/KEY}} with the value only at execution time. \
 Example: command=curl, args=[\"-H\", \"Authorization: Bearer {{vault://my-project/dev/API_TOKEN}}\", \"https://api.example.com/health\"]. \
 Cloud CLIs: credentials=[\"aws:aws/creds/deploy\"] sets AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN from one fresh credential, revoked after the run; credentials=[\"gcp:gcp/roleset/viewer/token\"] gives gcloud an access token. \
@@ -193,6 +199,7 @@ impl Keyholder {
     pub async fn open(cfg: Config, vault: bao::Config) -> Self {
         let (store, open_error) = match Store::open(&vault, &cfg.mount, &cfg.scope).await {
             Ok(store) => (Some(Arc::new(store)), String::new()),
+            Err(_) if !cfg.personal_error.is_empty() => (None, cfg.personal_error.clone()),
             Err(e) if cfg.providers.is_empty() => {
                 log(format!("session not opened: {e}"));
                 (None, e.to_string())
@@ -471,7 +478,11 @@ impl ServerHandler for Keyholder {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("keyholder-mcp", VERSION))
-            .with_instructions(INSTRUCTIONS)
+            .with_instructions(if self.cfg.personal {
+                PERSONAL_INSTRUCTIONS
+            } else {
+                INSTRUCTIONS
+            })
     }
 
     async fn list_tools(

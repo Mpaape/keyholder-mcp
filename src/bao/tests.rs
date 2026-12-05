@@ -391,7 +391,7 @@ async fn open_without_a_token() {
     let err = open_err(&Config { token: None, ..cfg }).await;
     assert_eq!(
         err.to_string(),
-        "no token: set BAO_WRAPPING_TOKEN (preferred) or BAO_TOKEN"
+        "no token: set BAO_WRAPPING_TOKEN (preferred) or BAO_TOKEN, or run `keyholder-mcp setup` for a personal vault"
     );
 }
 

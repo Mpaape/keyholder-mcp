@@ -9,7 +9,7 @@ $ env -u BAO_TOKEN -u BAO_WRAPPING_TOKEN khcall keyholder_status keyholder_list
   "scope": "my-project",
   "sealed": false,
   "server_version": "2.7.1",
-  "session_error": "no token: set BAO_WRAPPING_TOKEN (preferred) or BAO_TOKEN",
+  "session_error": "no token: set BAO_WRAPPING_TOKEN (preferred) or BAO_TOKEN, or run `keyholder-mcp setup` for a personal vault",
   "token_policies": null,
   "token_renewable": false,
   "token_ttl_seconds": 0
@@ -17,5 +17,5 @@ $ env -u BAO_TOKEN -u BAO_WRAPPING_TOKEN khcall keyholder_status keyholder_list
 ### keyholder_list
 error: no session with the vault; a human must renew access outside the chat
 --- stderr
-<timestamp> session not opened: no token: set BAO_WRAPPING_TOKEN (preferred) or BAO_TOKEN
+<timestamp> session not opened: no token: set BAO_WRAPPING_TOKEN (preferred) or BAO_TOKEN, or run `keyholder-mcp setup` for a personal vault
 exit_code=1

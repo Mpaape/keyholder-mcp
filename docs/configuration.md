@@ -9,7 +9,7 @@
 | `BAO_ADDR` | `https://127.0.0.1:8200` | Vault address |
 | `BAO_WRAPPING_TOKEN` | — | Wrapped, single-use token. **Preferred.** Unwrapped once at startup |
 | `BAO_TOKEN` | — | Plain token. Accepted for local testing; prefer the wrapped token |
-| `KEYHOLDER_HOME` | `~/.local/share/keyholder` | The personal vault's directory ([tutorial](tutorials/personal.md)). With `BAO_ADDR` unset and a vault made there by `keyholder-mcp setup`, the server starts and unseals it, uses a token that only reads its project `me`, and takes `KEYHOLDER_SCOPE` and `KEYHOLDER_ALLOW` from it when they are unset |
+| `KEYHOLDER_HOME` | `$XDG_DATA_HOME/keyholder`, else `~/.local/share/keyholder`; `~/Library/Application Support/keyholder` on macOS; `%LOCALAPPDATA%\keyholder` on Windows | The personal vault's directory ([tutorial](tutorials/personal.md)). With `BAO_ADDR` unset and a vault made there by `keyholder-mcp setup`, the server starts and unseals it, uses a token that only reads its project `me`, and takes `KEYHOLDER_SCOPE` and `KEYHOLDER_ALLOW` from it when they are unset |
 | `KEYHOLDER_KV_MOUNT` | `secret` | KV **v2** mount that holds the secrets |
 | `KEYHOLDER_SCOPE` | empty (everything) | Path prefix of the project. References outside it are refused and not listed. Leaving it empty logs a warning |
 | `KEYHOLDER_ALLOW` | empty (nothing) | Commands the agent may run, comma separated, by exact name: `curl,aws,gcloud` |

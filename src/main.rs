@@ -86,6 +86,10 @@ fn main() -> ExitCode {
             println!("keyholder-mcp {VERSION}");
             return ExitCode::SUCCESS;
         }
+        Some("-h" | "-help" | "--help" | "help") => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
         Some(_) => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -123,9 +127,25 @@ fn main() -> ExitCode {
     // No vault configured and a personal one set up: start and unseal it if
     // needed, and use a token that only reads its project.
     if let Some(saved) = personal {
+        cfg.personal = true;
         match runtime.block_on(local::agent_config(&saved)) {
-            Ok(config) => vault = config,
-            Err(e) => log(format!("personal vault: {e}")),
+            Ok(config) => {
+                if args.is_empty()
+                    && let Some(token) = config.token.clone()
+                {
+                    runtime.spawn(local::keep_renewed(config.addr.clone(), token));
+                }
+                vault = config;
+            }
+            Err(e) => {
+                log(format!("personal vault: {e}"));
+                // keyholder_status names this vault and why it is not there.
+                vault.addr.clone_from(&saved.addr);
+                cfg.personal_error = format!(
+                    "personal vault at {}: {e}; run `keyholder-mcp ls` in a terminal to see it start, then restart the agent's client",
+                    saved.addr
+                );
+            }
         }
         if cfg.scope.is_empty() {
             cfg.scope = saved.scope.clone();
