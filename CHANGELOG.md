@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1 - 2026-12-05
+
+### Fixed
+
+- On Windows, the `set` prompt no longer shows what you type (console echo off, and back on after Ctrl-C).
+- `setup` and `update` move a vault started by Keyholder 0.8.x to the pinned OpenBao at once, instead of at its next start: with no pid file, the vault is found by the command line that names its `bao.hcl`. The old binary is removed after every upgrade.
+
 ## 0.9.0 - 2026-12-05
 
 ### Added

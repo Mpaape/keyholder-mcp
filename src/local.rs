@@ -507,10 +507,11 @@ async fn running_version(api: &Api) -> Option<String> {
 /// Stops the running vault through its pid file; `false` when it has none
 /// (a vault started by Keyholder 0.8.0 or 0.8.1).
 async fn stop(dir: &Path, api: &Api) -> Result<bool> {
-    let Ok(text) = std::fs::read_to_string(dir.join(PID_FILE)) else {
-        return Ok(false);
-    };
-    let Ok(pid) = text.trim().parse::<u32>() else {
+    let pid = std::fs::read_to_string(dir.join(PID_FILE))
+        .ok()
+        .and_then(|text| text.trim().parse::<u32>().ok())
+        .or_else(|| pid_by_config(dir));
+    let Some(pid) = pid else {
         return Ok(false);
     };
     #[cfg(unix)]
@@ -543,6 +544,35 @@ async fn stop(dir: &Path, api: &Api) -> Result<bool> {
     // Integrated storage lets go of its files a moment after the port.
     tokio::time::sleep(Duration::from_millis(500)).await;
     Ok(true)
+}
+
+/// The vault a Keyholder before 0.9 started, which wrote no pid file: the
+/// one process whose command line names this vault's `bao.hcl`.
+#[cfg(unix)]
+fn pid_by_config(dir: &Path) -> Option<u32> {
+    let config = format!("-config={}", dir.join("bao.hcl").display());
+    let out = Command::new("ps")
+        .args(["-A", "-o", "pid=", "-o", "args="])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let found: Vec<u32> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|line| line.split_whitespace().any(|w| w == config))
+        .filter_map(|line| line.split_whitespace().next()?.parse().ok())
+        .collect();
+    match found[..] {
+        [pid] => Some(pid),
+        _ => None,
+    }
+}
+
+/// Keyholder before 0.9 did not install OpenBao on Windows: no vault
+/// there runs one of Keyholder's without a pid file.
+#[cfg(not(unix))]
+fn pid_by_config(_: &Path) -> Option<u32> {
+    None
 }
 
 /// Moves a running vault of Keyholder's OpenBao to the pinned version:
@@ -579,6 +609,7 @@ async fn upgrade(dir: &Path, saved: &mut Saved) -> Result<()> {
         return Ok(());
     }
     ensure_running(saved, false).await?;
+    prune(dir);
     let now = running_version(&api).await.unwrap_or_default();
     println!("OpenBao:        {running} -> {now}");
     Ok(())
@@ -1008,6 +1039,39 @@ extern "C" fn restore_and_exit(_: libc::c_int) {
 struct Silence {
     #[cfg(unix)]
     saved: Option<libc::termios>,
+    #[cfg(windows)]
+    saved: Option<u32>,
+}
+
+#[cfg(windows)]
+mod console {
+    use std::ffi::c_void;
+    pub const STD_INPUT_HANDLE: u32 = -10i32 as u32;
+    pub const ENABLE_ECHO_INPUT: u32 = 0x0004;
+    /// The console's input mode before the prompt, for the Ctrl-C handler.
+    pub static MODE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        pub fn GetStdHandle(which: u32) -> *mut c_void;
+        pub fn GetConsoleMode(handle: *mut c_void, mode: *mut u32) -> i32;
+        pub fn SetConsoleMode(handle: *mut c_void, mode: u32) -> i32;
+        pub fn SetConsoleCtrlHandler(
+            handler: Option<unsafe extern "system" fn(u32) -> i32>,
+            add: i32,
+        ) -> i32;
+    }
+
+    /// Ctrl-C at the prompt: the echo comes back before the process ends.
+    pub unsafe extern "system" fn restore_and_exit(_: u32) -> i32 {
+        // SAFETY: restores the mode read before the prompt on this
+        // process's own standard input.
+        unsafe {
+            if let Some(mode) = MODE.get() {
+                SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), *mode);
+            }
+        }
+        std::process::exit(130);
+    }
 }
 
 impl Silence {
@@ -1031,7 +1095,27 @@ impl Silence {
                 Self { saved: Some(saved) }
             }
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            use console::*;
+            // SAFETY: console calls on this process's own standard input,
+            // with a mode this function owns.
+            unsafe {
+                let input = GetStdHandle(STD_INPUT_HANDLE);
+                let mut mode = 0u32;
+                if input.is_null()
+                    || input as isize == -1
+                    || GetConsoleMode(input, &raw mut mode) == 0
+                {
+                    return Self { saved: None };
+                }
+                let _ = MODE.set(mode);
+                SetConsoleCtrlHandler(Some(restore_and_exit), 1);
+                SetConsoleMode(input, mode & !ENABLE_ECHO_INPUT);
+                Self { saved: Some(mode) }
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
         Self {}
     }
 }
@@ -1045,6 +1129,15 @@ impl Drop for Silence {
                 libc::tcsetattr(0, libc::TCSANOW, &raw const t);
                 libc::signal(libc::SIGINT, libc::SIG_DFL);
                 libc::signal(libc::SIGTERM, libc::SIG_DFL);
+            }
+        }
+        #[cfg(windows)]
+        if let Some(mode) = self.saved {
+            use console::*;
+            // SAFETY: restores the mode read in `new`.
+            unsafe {
+                SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), mode);
+                SetConsoleCtrlHandler(Some(restore_and_exit), 0);
             }
         }
     }

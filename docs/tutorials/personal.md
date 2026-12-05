@@ -80,7 +80,7 @@ installs the latest Keyholder release in place of the one you run (checked again
 
 Each Keyholder release pins one OpenBao version, with the checksum of each archive written in its code. When it pins a newer one than the vault runs, it installs it next to the old one (`bin/2.7.3/bao`) and:
 
-- `setup` and `update` stop the vault and start it again with the new version at once, then remove the old binary;
+- `setup` and `update` stop the vault and start it again with the new version at once, then remove the old binary (a vault started by Keyholder 0.8, which wrote no pid file, is found by its command line);
 - `set`, `ls` and `rm` install it, and the vault runs it from its next start;
 - the MCP server never downloads: it starts the vault with what is installed, so a client is never kept waiting.
 
