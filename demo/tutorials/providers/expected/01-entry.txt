@@ -33,7 +33,7 @@ $ KEYHOLDER_PROVIDER_PASS='["pass","show","{key}"]' khcall keyholder_list keyhol
   "stdout": "api says: hello, caller with header Authorization: Bearer [hidden:ext://pass/work/api#1]\n"
 }
 --- stderr
-<timestamp> no session with the vault (no token: set BAO_WRAPPING_TOKEN (preferred) or BAO_TOKEN); ext:// references to the providers still work
+<timestamp> no session with the vault (no token: set BAO_WRAPPING_TOKEN (preferred) or BAO_TOKEN, or run `keyholder-mcp setup` for a personal vault); ext:// references to the providers still work
 <timestamp> audit cmd="curl" refs=[ext://pass/work/api#1] exit=0 dur=<duration> status=ok
 exit_code=0
 

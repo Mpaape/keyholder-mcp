@@ -36,6 +36,11 @@ pub struct Config {
     pub temp_ttl: Duration,
     /// Stores outside the vault, reached through `ext://` references.
     pub providers: Providers,
+    /// The vault is the personal one `keyholder-mcp setup` made: the agent
+    /// tells the user to keep a new value with `keyholder-mcp set`.
+    pub personal: bool,
+    /// Why the personal vault could not be reached at startup.
+    pub personal_error: String,
 }
 
 impl Config {
@@ -83,6 +88,8 @@ impl Config {
             timeout: duration("KEYHOLDER_TIMEOUT", runner::DEFAULT_TIMEOUT)?,
             temp_ttl: duration("KEYHOLDER_TEMP_TTL", DEFAULT_TEMP_TTL)?,
             providers: Providers::default(),
+            personal: false,
+            personal_error: String::new(),
         })
     }
 }

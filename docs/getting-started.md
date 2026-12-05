@@ -24,7 +24,7 @@ Restart Claude Code and ask the agent. `setup` downloads OpenBao when it is miss
 **Release binary.** Download the archive for your system from [Releases](https://github.com/Mpaape/keyholder-mcp/releases) (Linux, macOS and Windows, amd64 and arm64). Each holds `keyholder-mcp` and `khcall`. The Linux binaries need glibc 2.35 or later (Ubuntu 22.04+, Debian 12+). Check it before extracting:
 
 ```bash
-sha256sum --check --ignore-missing SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS     # macOS: shasum -a 256 --check --ignore-missing SHA256SUMS
 ```
 
 **From source:**
