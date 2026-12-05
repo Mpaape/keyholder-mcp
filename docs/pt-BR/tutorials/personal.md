@@ -80,7 +80,7 @@ instala a última release do Keyholder no lugar da que você usa (conferida com 
 
 Cada release do Keyholder fixa uma versão do OpenBao, com o checksum de cada arquivo escrito no código. Quando fixa uma mais nova do que a que o cofre roda, ela a instala ao lado da antiga (`bin/2.7.3/bao`) e:
 
-- `setup` e `update` param o cofre e o iniciam de novo com a nova versão na hora, depois removem o binário antigo;
+- `setup` e `update` param o cofre e o iniciam de novo com a nova versão na hora, depois removem o binário antigo (um cofre iniciado pelo Keyholder 0.8, que não escrevia arquivo de pid, é achado pela linha de comando);
 - `set`, `ls` e `rm` a instalam, e o cofre passa a rodá-la no próximo início;
 - o servidor MCP nunca baixa nada: inicia o cofre com o que está instalado, para nunca deixar um cliente esperando.
 
