@@ -1,6 +1,6 @@
 [package]
 name = "keyholder-mcp"
-version = "0.8.1"
+version = "0.9.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Let AI agents use your credentials without ever seeing them. An MCP server over OpenBao."
@@ -42,6 +42,7 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 sha2 = "0.11"
 flate2 = "1"
 tar = "0.4"
+zip = { version = "9.7.3", default-features = false, features = ["deflate-flate2"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -9,7 +9,7 @@ keyholder-mcp setup                    # once: a vault of your own on this machi
 keyholder-mcp set OPENAI_API_KEY       # asks the value without showing it
 ```
 
-Restart Claude Code and ask the agent. `setup` downloads OpenBao when it is missing, and the vault unseals itself after a restart. The [personal vault tutorial](tutorials/personal.md) shows each step. The rest of this page sets up a vault by hand: for a team, a server or a vault you already run.
+Restart Claude Code and ask the agent. `setup` installs OpenBao by itself on Linux, macOS and Windows, the vault unseals itself after a restart, and `keyholder-mcp update` keeps Keyholder and OpenBao current. The [personal vault tutorial](tutorials/personal.md) shows each step. The rest of this page sets up a vault by hand: for a team, a server or a vault you already run.
 
 ## 1. Requirements
 
