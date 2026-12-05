@@ -366,8 +366,36 @@ fn spawn(bao: &Path, dir: &Path) -> Result<std::process::Child> {
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
     }
+    #[cfg(windows)]
+    keep_std_handles();
     cmd.spawn()
         .map_err(|e| Error::other(format!("start {}: {e}", bao.display())))
+}
+
+/// Windows hands every inheritable handle of the parent to a new process.
+/// The vault outlives this process: holding its standard handles (the
+/// pipes of the MCP client or of a shell), it would keep them open, and
+/// the client would wait for an end that never comes. They stop being
+/// inheritable; the commands of a run get their own pipes.
+#[cfg(windows)]
+fn keep_std_handles() {
+    use std::ffi::c_void;
+    const STD_HANDLES: [u32; 3] = [-10i32 as u32, -11i32 as u32, -12i32 as u32];
+    const HANDLE_FLAG_INHERIT: u32 = 1;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetStdHandle(which: u32) -> *mut c_void;
+        fn SetHandleInformation(handle: *mut c_void, mask: u32, flags: u32) -> i32;
+    }
+    for which in STD_HANDLES {
+        // SAFETY: plain Win32 calls on this process's own standard handles.
+        unsafe {
+            let handle = GetStdHandle(which);
+            if !handle.is_null() && handle as isize != -1 {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
 }
 
 /// Waits until the vault answers, at most `WAIT` in all.
